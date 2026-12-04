@@ -18,14 +18,15 @@ testable on its own; later phases never require rewriting earlier ones.
 ## Phase 0 — Groundwork / 基礎準備
 
 - Repository layout, documents, license (MIT, done).
-- Pin the `flipperzero-protobuf` version matching the target Flipper firmware; list the exact fields used.
-- Write the JSON control-channel spec (`hello`, `auth`, `status`, `cli`, `ota`).
+- Pin the `flipperzero-protobuf` version matching the target Flipper firmware; list the exact fields used
+  (done: [PROTOCOL.md](PROTOCOL.md) §1).
+- Write the JSON control-channel spec (`hello`, `auth`, `status`, `cli`, `ota`) (done: [PROTOCOL.md](PROTOCOL.md) §2).
 
 ---
 
 - 建立 repo 結構與文件，授權（MIT，已完成）。
-- 鎖定與目標 Flipper 韌體相符的 `flipperzero-protobuf` 版本，列出實際用到的欄位。
-- 撰寫 JSON 控制通道規格（`hello`、`auth`、`status`、`cli`、`ota`）。
+- 鎖定與目標 Flipper 韌體相符的 `flipperzero-protobuf` 版本，列出實際用到的欄位（已完成：[PROTOCOL.md](PROTOCOL.md) §1）。
+- 撰寫 JSON 控制通道規格（`hello`、`auth`、`status`、`cli`、`ota`）（已完成：[PROTOCOL.md](PROTOCOL.md) §2）。
 
 **Done when / 完成條件:** specs reviewed; nothing to build yet. / 規格審閱完成；此階段沒有程式要建置。
 

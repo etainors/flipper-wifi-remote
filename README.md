@@ -27,6 +27,7 @@ expansion module — no USB cable to a computer required.
 
 - [Architecture / 架構](docs/ARCHITECTURE.md)
 - [Development plan / 開發計劃](docs/ROADMAP.md)
+- [Protocol / 通訊協定](docs/PROTOCOL.md)
 
 ## Planned layout / 預計目錄結構
 

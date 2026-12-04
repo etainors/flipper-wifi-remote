@@ -1,0 +1,271 @@
+# Protocol / 通訊協定
+
+This document pins the Flipper RPC definitions used by the project and specifies the WebSocket protocol
+between the web app and a backend (desktop bridge or Wi-Fi board).
+
+本文件鎖定本專案使用的 Flipper RPC 定義版本，並規定網頁與後端（桌面橋接程式或 Wi-Fi 板）之間的 WebSocket 協定。
+
+## 1. Flipper RPC version / Flipper RPC 版本
+
+| Item / 項目 | Value / 值 |
+|---|---|
+| Target Flipper firmware / 目標 Flipper 韌體 | official `1.5.1` (API 88.2) / 官方 `1.5.1`（API 88.2） |
+| `flipperzero-protobuf` | tag `0.25`, commit `1c84fa48919cbb71d1cc65236fc0ee36740e24c6` |
+| Source of the pin / 版本依據 | submodule `assets/protobuf` of `flipperzero-firmware` at tag `1.5.1` / `flipperzero-firmware` 在 `1.5.1` 標籤時的子模組 `assets/protobuf` |
+
+The web app does not use generated code. `web/js/proto.js` contains a hand-written schema that copies only
+the field numbers listed below from that commit. When the target firmware changes, compare the new
+submodule commit with this table and update both.
+
+網頁不使用自動產生的程式碼。`web/js/proto.js` 內含手寫的 schema，只從上述 commit 抄錄下表列出的欄位編號。
+目標韌體改版時，把新的子模組 commit 與本表比對，兩邊一起更新。
+
+Transport framing on the wire: each `PB.Main` is prefixed by its length as a varint (protobuf
+length-delimited stream). Over USB the session starts after the CLI command `start_rpc_session\r`.
+
+傳輸格式：每個 `PB.Main` 前面加上 varint 長度（protobuf length-delimited 串流）。USB 上要先送 CLI 指令
+`start_rpc_session\r` 才進入 RPC 工作階段。
+
+### 1.1 Fields used / 使用的欄位
+
+Phase column: the phase in which the web app starts using the field (see [ROADMAP.md](ROADMAP.md)).
+
+「階段」欄：網頁從哪個階段開始使用該欄位（見 [ROADMAP.md](ROADMAP.md)）。
+
+**`PB.Main`**
+
+| # | Field / 欄位 | Type / 型別 | Phase / 階段 |
+|---|---|---|---|
+| 1 | `command_id` | uint32 | 1 |
+| 2 | `command_status` | enum `PB.CommandStatus` | 1 |
+| 3 | `has_next` | bool | 1 |
+| 4 | `empty` | `PB.Empty` | 1 |
+| 19 | `stop_session` | `PB.StopSession` | 1 (bridge only / 僅橋接程式) |
+| 5 / 6 | `system_ping_request` / `_response` | `PB_System.Ping*` | 1 |
+| 31 | `system_reboot_request` | `PB_System.RebootRequest` | 1 |
+| 32 / 33 | `system_device_info_request` / `_response` | `PB_System.DeviceInfo*` | 1 |
+| 39 / 40 | `system_protobuf_version_request` / `_response` | `PB_System.ProtobufVersion*` | 1 |
+| 24 / 25 | `storage_stat_request` / `_response` | `PB_Storage.Stat*` | 1 |
+| 7 / 8 | `storage_list_request` / `_response` | `PB_Storage.List*` | 1 |
+| 9 / 10 | `storage_read_request` / `_response` | `PB_Storage.Read*` | 1 |
+| 11 | `storage_write_request` | `PB_Storage.WriteRequest` | 1 |
+| 12 | `storage_delete_request` | `PB_Storage.DeleteRequest` | 2 |
+| 13 | `storage_mkdir_request` | `PB_Storage.MkdirRequest` | 2 |
+| 14 / 15 | `storage_md5sum_request` / `_response` | `PB_Storage.Md5sum*` | 2 |
+| 20 | `gui_start_screen_stream_request` | `PB_Gui.StartScreenStreamRequest` | 1 |
+| 21 | `gui_stop_screen_stream_request` | `PB_Gui.StopScreenStreamRequest` | 1 |
+| 22 | `gui_screen_frame` | `PB_Gui.ScreenFrame` | 1 |
+| 23 | `gui_send_input_event_request` | `PB_Gui.SendInputEventRequest` | 1 |
+| 16 | `app_start_request` | `PB_App.StartRequest` | 2 |
+| 17 / 18 | `app_lock_status_request` / `_response` | `PB_App.LockStatus*` | 2 |
+| 47 | `app_exit_request` | `PB_App.AppExitRequest` | 2 |
+| 65 | `app_data_exchange_request` | `PB_App.DataExchangeRequest` | 2 |
+| 66 | `desktop_is_locked_request` | `PB_Desktop.IsLockedRequest` | 2 |
+| 67 | `desktop_unlock_request` | `PB_Desktop.UnlockRequest` | 2 |
+
+**Sub-messages / 子訊息**
+
+| Message / 訊息 | Fields / 欄位 |
+|---|---|
+| `PB_System.PingRequest`, `PingResponse` | 1 `data` bytes (max 1024) |
+| `PB_System.RebootRequest` | 1 `mode` enum: `OS`=0, `DFU`=1, `UPDATE`=2 |
+| `PB_System.DeviceInfoResponse` | 1 `key` string, 2 `value` string (one pair per part, `has_next`) |
+| `PB_System.ProtobufVersionResponse` | 1 `major` uint32, 2 `minor` uint32 |
+| `PB_Storage.File` | 1 `type` enum (`FILE`=0, `DIR`=1), 2 `name` string, 3 `size` uint32, 4 `data` bytes (max 512), 5 `md5sum` string |
+| `PB_Storage.StatRequest`, `ListRequest`, `ReadRequest`, `DeleteRequest`, `MkdirRequest`, `Md5sumRequest` | 1 `path` string (max 255); `ListRequest` 2 `include_md5` bool, 3 `filter_max_size` uint32; `DeleteRequest` 2 `recursive` bool |
+| `PB_Storage.StatResponse`, `ReadResponse` | 1 `file` File |
+| `PB_Storage.ListResponse` | 1 `file` repeated File (max 8 per part) |
+| `PB_Storage.WriteRequest` | 1 `path` string, 2 `file` File |
+| `PB_Storage.Md5sumResponse` | 1 `md5sum` string |
+| `PB_Gui.ScreenFrame` | 1 `data` bytes (1024), 2 `orientation` enum |
+| `PB_Gui.SendInputEventRequest` | 1 `key` enum (`UP`=0, `DOWN`=1, `RIGHT`=2, `LEFT`=3, `OK`=4, `BACK`=5), 2 `type` enum (`PRESS`=0, `RELEASE`=1, `SHORT`=2, `LONG`=3, `REPEAT`=4) |
+| `PB_App.StartRequest` | 1 `name` string, 2 `args` string (max 512 each) |
+| `PB_App.LockStatusResponse` | 1 `locked` bool |
+| `PB_App.DataExchangeRequest` | 1 `data` bytes |
+
+**`PB.CommandStatus`** values are copied in full into `proto.js` so that error names can be shown.
+
+**`PB.CommandStatus`** 的所有值都完整抄進 `proto.js`，以便顯示錯誤名稱。
+
+### 1.2 Behaviour notes / 行為備註
+
+- Responses carry the request's `command_id`. Screen frames are unsolicited and use `command_id` 0.
+  / 回應帶有請求的 `command_id`。畫面 frame 是主動送出的，`command_id` 為 0。
+- Multi-part responses (list, read, device info) set `has_next = true` on every part except the last.
+  / 多段回應（列目錄、讀檔、裝置資訊）除最後一段外都設 `has_next = true`。
+- Multi-part requests (storage write) reuse one `command_id`; the Flipper answers once, after the last part.
+  No other request may be sent in between (`ERROR_CONTINUOUS_COMMAND_INTERRUPTED`).
+  / 多段請求（寫檔）共用同一個 `command_id`，Flipper 在最後一段之後才回應一次。期間不可插入其他請求。
+- proto3 omits zero values: `command_status` OK (0) and `command_id` 0 are usually absent.
+  / proto3 會省略零值：`command_status` 為 OK（0）、`command_id` 為 0 時通常不出現。
+- A screen frame is 128×64, 8 pages × 128 column bytes, least significant bit = top pixel, bit 1 = black.
+  The Flipper only sends a frame when the screen changes.
+  / 畫面為 128×64，8 頁 × 128 個直行位元組，最低位元是最上面的像素，位元 1 為黑點。只有畫面變化時才送出。
+
+## 2. WebSocket protocol / WebSocket 協定
+
+One WebSocket per browser session, at path `/ws` on the backend's HTTP port.
+
+每個瀏覽器工作階段一條 WebSocket，路徑為後端 HTTP 埠上的 `/ws`。
+
+### 2.1 Binary messages / 二進位訊息
+
+Binary messages carry the raw RPC byte stream in both directions (length-delimited `PB.Main`, exactly as on
+the serial line). **Message boundaries are not guaranteed:** one WebSocket message may hold part of an RPC
+message or several of them. The web app keeps a receive buffer and splits by the varint length.
+
+二進位訊息在雙向承載原始 RPC 位元組流（以長度標示的 `PB.Main`，和序列埠上完全相同）。**不保證訊息邊界：**
+一則 WebSocket 訊息可能只有半個 RPC 訊息，也可能包含好幾個。網頁自行維護接收緩衝區，依 varint 長度切分。
+
+The receive buffer must be cleared whenever a `status` message reports a new RPC session
+(`"rpc": true` after `"rpc": false` or after reconnecting).
+
+每當 `status` 訊息回報新的 RPC 工作階段（`"rpc": false` 之後的 `"rpc": true`，或重新連線後）時，必須清空接收緩衝區。
+
+### 2.2 Text messages (JSON control channel) / 文字訊息（JSON 控制通道）
+
+Every text message is one JSON object with a `type` field. Unknown types must be ignored by both sides,
+except that a backend answers an unknown request carrying an `id` with an `error`.
+
+每則文字訊息是一個帶有 `type` 欄位的 JSON 物件。雙方都要忽略不認識的類型；但後端收到帶 `id` 的未知請求時，
+要回覆 `error`。
+
+Requests that expect an answer carry a client-chosen integer `id`; the answer repeats it.
+
+需要回覆的請求帶有用戶端自選的整數 `id`，回覆時原樣帶回。
+
+#### `hello` (backend → web) / `hello`（後端 → 網頁）
+
+Sent first, right after the WebSocket opens.
+
+WebSocket 開啟後第一則訊息。
+
+```json
+{
+  "type": "hello",
+  "backend": "usb-bridge",
+  "version": "0.1.0",
+  "protobuf": "0.25",
+  "caps": { "cli": "native", "auth": "none", "ota": false }
+}
+```
+
+| Field / 欄位 | Values / 值 |
+|---|---|
+| `backend` | `"usb-bridge"` or `"wifi-board"` |
+| `version` | Backend version (semver). / 後端版本。 |
+| `protobuf` | Pinned `flipperzero-protobuf` tag the backend was tested with. / 後端測試時使用的 protobuf 標籤。 |
+| `caps.cli` | `"native"`: backend runs CLI lines itself (§`cli`). `"helper"`: the web app must use the helper FAP. `"none"`: no CLI. / `"native"` 後端自己執行 CLI；`"helper"` 網頁要透過輔助 App；`"none"` 沒有 CLI。 |
+| `caps.auth` | `"none"` or `"password"`. With `"password"`, nothing but `auth` is accepted until login succeeds. / 為 `"password"` 時，登入成功前只接受 `auth`。 |
+| `caps.ota` | `true` if the `ota` operations exist. / 是否支援 `ota`。 |
+
+#### `status` (backend → web) / `status`（後端 → 網頁）
+
+Sent after `hello` and on every change.
+
+在 `hello` 之後以及每次狀態改變時送出。
+
+```json
+{ "type": "status", "flipper": true, "rpc": true, "name": "Flipper" }
+```
+
+| Field / 欄位 | Meaning / 意義 |
+|---|---|
+| `flipper` | The backend has a working link to the Flipper. / 後端與 Flipper 的連線正常。 |
+| `rpc` | An RPC session is open and binary messages are forwarded. While `false`, the backend drops binary messages from the web app. / RPC 工作階段已開啟且會轉送二進位訊息。為 `false` 時後端丟棄網頁送來的二進位訊息。 |
+| `name` | Optional: device name if the backend knows it. / 可選：後端已知的裝置名稱。 |
+| `reason` | Optional: human-readable cause of a change (e.g. `"taken over"`, `"cli"`, `"port closed"`). / 可選：狀態改變原因。 |
+
+The backend may restart the RPC session at any time (e.g. for `cli`, or after the Flipper reboots). It
+reports this with `"rpc": false` followed by `"rpc": true`. A new session has no screen stream, so the web
+app restarts it after every `"rpc": true`. Pending requests from the old session are lost and must fail.
+
+後端隨時可能重開 RPC 工作階段（例如執行 `cli`，或 Flipper 重開機後），會先回報 `"rpc": false` 再回報 `"rpc": true`。
+新的工作階段沒有畫面串流，所以網頁每次收到 `"rpc": true` 都要重新啟動串流。舊工作階段尚未完成的請求會遺失，必須視為失敗。
+
+Only one controller is active at a time. When a new WebSocket connects, the backend sends the old one
+`{"type":"status","flipper":true,"rpc":false,"reason":"taken over"}` and closes it.
+
+同時只允許一個控制者。新的 WebSocket 連上時，後端會對舊的送出 `"reason":"taken over"` 的 `status` 並關閉它。
+
+#### `auth` (web → backend) / `auth`（網頁 → 後端）
+
+Only when `caps.auth` is `"password"` (Wi-Fi board, Phase 4).
+
+只在 `caps.auth` 為 `"password"` 時使用（Wi-Fi 板，第 4 階段）。
+
+```json
+{ "type": "auth", "id": 1, "password": "..." }
+{ "type": "auth", "id": 1, "ok": true, "token": "..." }
+{ "type": "auth", "id": 1, "ok": false, "error": "bad password" }
+```
+
+The token can be reused for `/ws?token=...` and for HTTP uploads (`Authorization: Bearer <token>`).
+Details are fixed in Phase 4.
+
+token 可用於 `/ws?token=...` 與 HTTP 上傳（`Authorization: Bearer <token>`）。細節在第 4 階段定案。
+
+#### `cli` (web → backend → web) / `cli`（網頁 → 後端 → 網頁）
+
+Only when `caps.cli` is `"native"`. Runs one command line on the Flipper's text CLI.
+
+只在 `caps.cli` 為 `"native"` 時使用。在 Flipper 的文字 CLI 執行一行指令。
+
+```json
+{ "type": "cli", "id": 7, "line": "info power", "timeout": 10 }
+{ "type": "cli", "id": 7, "ok": true, "output": "..." }
+{ "type": "cli", "id": 7, "ok": false, "error": "timeout", "output": "partial output" }
+```
+
+| Field / 欄位 | Meaning / 意義 |
+|---|---|
+| `line` | One line, no CR/LF, at most 512 characters. / 單行、不含 CR/LF、最多 512 字元。 |
+| `timeout` | Optional, seconds, default 10, max 60. On timeout the backend sends Ctrl-C and returns what it has. / 可選，秒，預設 10、上限 60。逾時時後端送出 Ctrl-C，並回傳已收到的輸出。 |
+| `output` | Text between the echoed command and the next prompt, with CR removed. / 回顯指令與下一個提示字元之間的文字，已移除 CR。 |
+
+Sequence on the USB bridge: `status rpc:false` → stop RPC session → run the line → start RPC session →
+`status rpc:true` → `cli` answer. The web app must not have RPC requests in flight when it sends `cli`.
+Commands that never return to the prompt by themselves (interactive tools) end by the timeout.
+
+USB 橋接程式的順序：`status rpc:false` → 結束 RPC 工作階段 → 執行指令 → 重新開始 RPC 工作階段 →
+`status rpc:true` → `cli` 回覆。網頁送出 `cli` 時不可有尚未完成的 RPC 請求。不會自己回到提示字元的指令（互動工具）以逾時結束。
+
+#### `ota` (Wi-Fi board only, Phase 5) / `ota`（僅 Wi-Fi 板，第 5 階段）
+
+Large uploads use HTTP, not the WebSocket: `POST /api/ota/firmware` (raw image) and
+`PUT /api/assets/<path>` (one web file), both with the auth token. The WebSocket only carries progress and
+the result:
+
+大型上傳走 HTTP 而非 WebSocket：`POST /api/ota/firmware`（原始映像）與 `PUT /api/assets/<path>`（單一網頁檔），
+皆需帶 token。WebSocket 只傳進度與結果：
+
+```json
+{ "type": "ota", "target": "firmware", "state": "writing", "done": 409600, "total": 1048576 }
+{ "type": "ota", "target": "firmware", "state": "ok", "reboot": true }
+{ "type": "ota", "target": "firmware", "state": "error", "error": "sha256 mismatch" }
+```
+
+`state`: `"writing"`, `"verifying"`, `"ok"`, `"error"`. This part is a draft and is fixed in Phase 5.
+
+`state`：`"writing"`、`"verifying"`、`"ok"`、`"error"`。這部分是草稿，在第 5 階段定案。
+
+#### `error` (backend → web) / `error`（後端 → 網頁）
+
+```json
+{ "type": "error", "id": 7, "error": "unknown type" }
+```
+
+`id` is present when the error answers a request.
+
+當錯誤是在回覆某個請求時會帶 `id`。
+
+### 2.3 Backend rules / 後端規則
+
+- Backends do not decode RPC content. The only RPC message a backend may build itself is `stop_session`
+  (to leave or reset a session), and it may split the incoming serial stream at varint length boundaries
+  to forward whole messages.
+  / 後端不解碼 RPC 內容。後端唯一可以自己組的 RPC 訊息是 `stop_session`（用來離開或重設工作階段），
+  也可以依 varint 長度切分序列埠資料，以完整訊息為單位轉送。
+- When the controlling WebSocket closes, the backend restarts the RPC session so that the next controller
+  starts clean (no screen stream left running).
+  / 控制中的 WebSocket 關閉時，後端重開 RPC 工作階段，讓下一個控制者從乾淨狀態開始（不留下執行中的畫面串流）。

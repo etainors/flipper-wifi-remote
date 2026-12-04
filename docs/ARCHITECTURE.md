@@ -89,7 +89,7 @@ implemented in the web app.
   enforce single-client access.
 - **Text messages** carry a small JSON control channel: `hello` (capabilities, backend type, versions),
   `auth`, `status` (Flipper connected / disconnected), and backend-specific operations such as `cli`
-  (desktop only) and `ota`.
+  (desktop only) and `ota`. Full spec: [PROTOCOL.md](PROTOCOL.md) §2.
 
 ---
 
@@ -97,7 +97,7 @@ implemented in the web app.
 - **二進位訊息**承載原始 RPC 位元組，與 Flipper 收發的格式完全相同（以 varint 標示長度的 `PB_Main`）。
   後端不解析內容，只在必要時做最低限度的處理，以確保同時只有一個用戶端。
 - **文字訊息**是精簡的 JSON 控制通道：`hello`（能力、後端類型、版本）、`auth`、`status`（Flipper 連線／斷線），
-  以及後端專屬的操作，例如 `cli`（僅桌面版）與 `ota`。
+  以及後端專屬的操作，例如 `cli`（僅桌面版）與 `ota`。完整規格見 [PROTOCOL.md](PROTOCOL.md) §2。
 
 ### 3.3 Wi-Fi board firmware (`firmware/`) / Wi-Fi 板韌體
 
@@ -240,9 +240,10 @@ Initial set (from the official `flipperzero-protobuf` definitions):
 | Storage | list, read, write, stat, delete, mkdir |
 | App | start, lock status, exit, data exchange |
 
-The protobuf definitions are pinned to the version matching the supported Flipper firmware.
+The protobuf definitions are pinned to the version matching the supported Flipper firmware
+(see [PROTOCOL.md](PROTOCOL.md)).
 
-protobuf 定義會鎖定在與支援的 Flipper 韌體相符的版本。
+protobuf 定義會鎖定在與支援的 Flipper 韌體相符的版本（見 [PROTOCOL.md](PROTOCOL.md)）。
 
 ## 6. Flash layout and updates / Flash 配置與更新
 
