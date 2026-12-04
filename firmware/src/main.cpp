@@ -1,34 +1,31 @@
 // flipper-wifi-remote firmware for the Flipper Zero Wi-Fi Dev Board (ESP32-S2).
 //
-// Serves the web app from the "assets" partition and forwards raw RPC bytes between one browser
-// (WebSocket /ws) and the Flipper, which it reaches through the Expansion Module protocol on the GPIO
-// header. The JSON control channel is the same as the desktop bridge's (docs/PROTOCOL.md section 2).
+// Serves the web app from the "assets" partition and forwards raw RPC bytes between one logged-in
+// browser (WebSocket /ws) and the Flipper, which it reaches through the Expansion Module protocol on the
+// GPIO header. The JSON control channel is the same as the desktop bridge's (docs/PROTOCOL.md section 2).
+//
+// Settings live in NVS. Without a working saved network the board opens a password-protected setup
+// access point with a captive setup page; the access point's password is shown on the Flipper's screen.
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
 #include <ESPmDNS.h>
 #include <LittleFS.h>
 #include <WiFi.h>
+#include <esp_random.h>
 
+#include "auth.h"
+#include "config.h"
 #include "expansion.h"
 #include "log.h"
-
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#error "Copy include/secrets.example.h to include/secrets.h and fill in your Wi-Fi network."
-#endif
-
-#ifndef DEVICE_HOSTNAME
-#define DEVICE_HOSTNAME "flipper"
-#endif
+#include "setup_screen.h"
 
 namespace {
 
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "0.2.0";
 constexpr const char* kProtobuf = "0.25";
-constexpr uint16_t kHttpPort = 80;
 
 // UART0 of the ESP32-S2 is wired to the Flipper's USART (GPIO header pins 13 TX / 14 RX).
 constexpr int kUart = 0;
@@ -37,9 +34,40 @@ constexpr int kRxPin = 44;  // from the Flipper's TX (pin 13)
 constexpr uint32_t kBaud = 230400;
 constexpr uint32_t kMinBaud = 9600, kMaxBaud = 4000000;  // range the Flipper accepts
 
-AsyncWebServer server(kHttpPort);
+constexpr int kBootButton = 0;                        // BOOT button: hold 5 s for a factory reset
+constexpr uint32_t kFactoryResetMs = 5000;
+constexpr uint32_t kConnectWaitMs = 20000;            // at boot: give the saved network this long
+constexpr uint32_t kOfflineRebootMs = 3 * 60 * 1000;  // normal mode: reboot (and maybe set up) after this
+constexpr uint32_t kSetupRetryMs = 60000;             // setup mode: retry the saved network this often
+constexpr uint32_t kAuthWaitMs = 15000;               // close WebSockets that do not log in
+const IPAddress kApIp(192, 168, 4, 1);
+
+AsyncWebServer* server = nullptr;
 AsyncWebSocket ws("/ws");
+DNSServer dns;
+
+bool g_setup_mode = false;
+String g_ap_ssid, g_ap_password;
+volatile uint32_t g_restart_at = 0;  // millis() at which to reboot, 0 = no reboot pending
+bool g_screen_shown = false;         // setup info is on the Flipper's screen
+
 volatile uint32_t g_active = 0;  // id of the controlling WebSocket client, 0 = none
+volatile int g_active_slot = -1;  // its login slot
+
+struct Pending {
+    uint32_t id;
+    uint32_t since;
+};
+Pending g_pending[8];  // connected, not yet logged in
+portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
+
+// ------------------------------------------------------------------------------------------ JSON ----
+
+String to_string(const JsonDocument& doc) {
+    String out;
+    serializeJson(doc, out);
+    return out;
+}
 
 String status_json(bool flipper, bool rpc, const char* reason) {
     JsonDocument doc;
@@ -47,9 +75,7 @@ String status_json(bool flipper, bool rpc, const char* reason) {
     doc["flipper"] = flipper;
     doc["rpc"] = rpc;
     if (reason && *reason) doc["reason"] = reason;
-    String out;
-    serializeJson(doc, out);
-    return out;
+    return to_string(doc);
 }
 
 String hello_json() {
@@ -60,11 +86,9 @@ String hello_json() {
     doc["protobuf"] = kProtobuf;
     JsonObject caps = doc["caps"].to<JsonObject>();
     caps["cli"] = "helper";
-    caps["auth"] = "none";
+    caps["auth"] = "password";
     caps["ota"] = false;
-    String out;
-    serializeJson(doc, out);
-    return out;
+    return to_string(doc);
 }
 
 void send_error(AsyncWebSocketClient* client, JsonVariantConst id, const char* error) {
@@ -72,9 +96,86 @@ void send_error(AsyncWebSocketClient* client, JsonVariantConst id, const char* e
     doc["type"] = "error";
     if (!id.isNull()) doc["id"] = id;
     doc["error"] = error;
-    String out;
-    serializeJson(doc, out);
-    client->text(out);
+    client->text(to_string(doc));
+}
+
+void send_json(AsyncWebServerRequest* request, int code, const JsonDocument& doc) {
+    request->send(code, "application/json", to_string(doc));
+}
+
+void send_fail(AsyncWebServerRequest* request, int code, const char* error) {
+    JsonDocument doc;
+    doc["ok"] = false;
+    doc["error"] = error;
+    send_json(request, code, doc);
+}
+
+// ------------------------------------------------------------------------------------- WebSocket ----
+
+void pending_add(uint32_t id) {
+    portENTER_CRITICAL(&g_mux);
+    int slot = 0;
+    for (int i = 0; i < 8; i++) {
+        if (!g_pending[i].id) { slot = i; break; }
+        if (g_pending[i].since < g_pending[slot].since) slot = i;
+    }
+    g_pending[slot] = {id, millis()};
+    portEXIT_CRITICAL(&g_mux);
+}
+
+void pending_remove(uint32_t id) {
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_pending) {
+        if (p.id == id) p.id = 0;
+    }
+    portEXIT_CRITICAL(&g_mux);
+}
+
+// The client logged in: it becomes the controller and any previous controller is taken over.
+void activate(AsyncWebSocketClient* client, int slot) {
+    pending_remove(client->id());
+    uint32_t old = g_active;
+    g_active = client->id();
+    g_active_slot = slot;
+    logf("ws: client %lu in control", (unsigned long)client->id());
+    if (old && old != client->id()) {
+        ws.text(old, status_json(true, false, "taken over"));
+        ws.close(old);
+        logf("ws: client %lu taken over", (unsigned long)old);
+    }
+    if ((old && old != client->id()) || g_screen_shown) {
+        g_screen_shown = false;
+        expansion::restart_rpc("reset");  // statuses go to the new client
+    } else {
+        client->text(status_json(expansion::flipper_up(), expansion::rpc_up(), "hello"));
+    }
+}
+
+void handle_auth(AsyncWebSocketClient* client, JsonDocument& msg) {
+    JsonDocument answer;
+    answer["type"] = "auth";
+    if (!msg["id"].isNull()) answer["id"] = msg["id"];
+    int slot = -1;
+    String token;
+    uint32_t retry = 0;
+    if (msg["token"].is<const char*>()) {
+        token = msg["token"].as<const char*>();
+        slot = auth::check(token);
+        if (slot < 0) answer["error"] = "bad token";
+    } else if (msg["password"].is<const char*>()) {
+        switch (auth::login(msg["password"].as<const char*>(), token, retry)) {
+            case auth::LoginOk: slot = auth::check(token); break;
+            case auth::LoginThrottled: answer["error"] = "too many attempts"; answer["retry"] = retry; break;
+            case auth::LoginNoPassword: answer["error"] = "not set up"; break;
+            default: answer["error"] = "bad password"; break;
+        }
+    } else {
+        answer["error"] = "token or password missing";
+    }
+    answer["ok"] = slot >= 0;
+    if (slot >= 0) answer["token"] = token;
+    client->text(to_string(answer));
+    if (slot >= 0) activate(client, slot);
 }
 
 void handle_text(AsyncWebSocketClient* client, const char* data, size_t len) {
@@ -85,36 +186,32 @@ void handle_text(AsyncWebSocketClient* client, const char* data, size_t len) {
     }
     const char* type = msg["type"] | "";
     JsonVariantConst id = msg["id"];
-    if (!strcmp(type, "cli")) {
+    if (!strcmp(type, "auth")) {
+        handle_auth(client, msg);
+    } else if (client->id() != g_active) {
+        if (!id.isNull()) send_error(client, id, "auth required");
+    } else if (!strcmp(type, "cli")) {
         send_error(client, id, "native cli disabled");  // the web app uses the helper FAP instead
     } else if (!id.isNull()) {
         send_error(client, id, "unknown type");
     }
 }
 
-void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType type, void* arg,
-                 uint8_t* data, size_t len) {
+void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType type, void* arg, uint8_t* data,
+                 size_t len) {
     switch (type) {
-        case WS_EVT_CONNECT: {
+        case WS_EVT_CONNECT:
             client->setCloseClientOnQueueFull(false);
             client->text(hello_json());
-            uint32_t old = g_active;
-            g_active = client->id();
+            pending_add(client->id());
             logf("ws: client %lu connected from %s", (unsigned long)client->id(),
                  client->remoteIP().toString().c_str());
-            if (old) {
-                ws.text(old, status_json(true, false, "taken over"));
-                ws.close(old);
-                logf("ws: client %lu taken over", (unsigned long)old);
-                expansion::restart_rpc("reset");  // statuses go to the new client
-            } else {
-                client->text(status_json(expansion::flipper_up(), expansion::rpc_up(), "hello"));
-            }
             break;
-        }
         case WS_EVT_DISCONNECT:
+            pending_remove(client->id());
             if (g_active == client->id()) {
                 g_active = 0;
+                g_active_slot = -1;
                 logf("ws: client %lu disconnected", (unsigned long)client->id());
                 expansion::restart_rpc("client left");
             }
@@ -122,7 +219,7 @@ void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType typ
         case WS_EVT_DATA: {
             auto* info = static_cast<AwsFrameInfo*>(arg);
             if (info->message_opcode == WS_BINARY) {
-                if (client->id() == g_active) expansion::write(data, len);
+                if (client->id() == g_active) expansion::write(data, len);  // dropped before login
             } else if (info->final && info->index == 0 && info->len == len) {
                 handle_text(client, reinterpret_cast<const char*>(data), len);
             }
@@ -130,6 +227,16 @@ void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType typ
         }
         default:
             break;
+    }
+}
+
+void close_unauthenticated() {
+    uint32_t now = millis();
+    for (auto& p : g_pending) {
+        if (p.id && now - p.since > kAuthWaitMs) {
+            ws.close(p.id);
+            p.id = 0;
+        }
     }
 }
 
@@ -144,6 +251,7 @@ void pump_events() {
         size_t size;
         const uint8_t* ev = expansion::next_event(&type, &size);
         if (!ev) return;
+        if (type == expansion::EventStatus && size >= 1 && !(ev[0] & 2)) g_screen_shown = false;
         if (client) {
             if (type == expansion::EventRpc) {
                 client->binary(ev, size);
@@ -156,7 +264,175 @@ void pump_events() {
     }
 }
 
+// Setup mode without a controller: put the access point's name and password on the Flipper's screen.
+void show_setup_screen() {
+    if (!g_setup_mode || g_screen_shown || g_active || !expansion::rpc_up()) return;
+    static uint8_t msg[setup_screen::kMessageSize];
+    size_t size = setup_screen::build(msg, g_ap_ssid.c_str(), g_ap_password.c_str(), "OPEN 192.168.4.1");
+    if (expansion::write(msg, size)) {
+        g_screen_shown = true;
+        logf("setup: access point details shown on the Flipper");
+    }
+}
+
+// ------------------------------------------------------------------------------------------ HTTP ----
+
+// Valid session token from "Authorization: Bearer", or -1.
+int session(AsyncWebServerRequest* request) {
+    const AsyncWebHeader* h = request->getHeader("Authorization");
+    return h ? auth::check(auth::bearer(h->value())) : -1;
+}
+
+bool require_session(AsyncWebServerRequest* request) {
+    if (session(request) >= 0) return true;
+    send_fail(request, 401, "login required");
+    return false;
+}
+
+String form(AsyncWebServerRequest* request, const char* name) {
+    const AsyncWebParameter* p = request->getParam(name, true);
+    return p ? p->value() : String();
+}
+
+void handle_state(AsyncWebServerRequest* request) {
+    const config::Settings& s = config::get();
+    JsonDocument doc;
+    doc["version"] = kVersion;
+    doc["mode"] = g_setup_mode ? "setup" : "normal";
+    doc["configured"] = config::complete();
+    doc["has_admin"] = s.has_admin;
+    doc["hostname"] = s.hostname;
+    doc["port"] = s.port;
+    bool authed = session(request) >= 0;
+    doc["logged_in"] = authed;
+    // The saved network's name is only told to someone who may change it.
+    if (authed || !s.has_admin) doc["ssid"] = s.ssid;
+    send_json(request, 200, doc);
+}
+
+void handle_login(AsyncWebServerRequest* request) {
+    String token;
+    uint32_t retry = 0;
+    switch (auth::login(form(request, "password"), token, retry)) {
+        case auth::LoginOk: {
+            JsonDocument doc;
+            doc["ok"] = true;
+            doc["token"] = token;
+            return send_json(request, 200, doc);
+        }
+        case auth::LoginThrottled: {
+            JsonDocument doc;
+            doc["ok"] = false;
+            doc["error"] = "too many attempts";
+            doc["retry"] = retry;
+            return send_json(request, 429, doc);
+        }
+        case auth::LoginNoPassword: return send_fail(request, 409, "not set up");
+        default: return send_fail(request, 401, "bad password");
+    }
+}
+
+void handle_logout(AsyncWebServerRequest* request) {
+    const AsyncWebHeader* h = request->getHeader("Authorization");
+    int slot = h ? auth::logout(auth::bearer(h->value())) : -1;
+    if (slot >= 0 && slot == g_active_slot && g_active) {
+        uint32_t id = g_active;
+        ws.text(id, status_json(true, false, "logged out"));
+        ws.close(id);
+    }
+    JsonDocument doc;
+    doc["ok"] = true;
+    send_json(request, 200, doc);
+}
+
+// Networks seen by the last scan. A new scan starts when asked (?refresh=1) or when the results are old.
+void handle_scan(AsyncWebServerRequest* request) {
+    if (!g_setup_mode && !require_session(request)) return;
+    static uint32_t done_at = 0;
+    int n = WiFi.scanComplete();
+    bool stale = n >= 0 && millis() - done_at > 30000;
+    if (n == WIFI_SCAN_FAILED || stale || (n >= 0 && request->hasParam("refresh"))) {
+        WiFi.scanDelete();
+        WiFi.scanNetworks(true);
+        n = WIFI_SCAN_RUNNING;
+    }
+    JsonDocument doc;
+    if (n == WIFI_SCAN_RUNNING) {
+        doc["state"] = "scanning";
+        return send_json(request, 200, doc);
+    }
+    if (!done_at || stale) done_at = millis();
+    doc["state"] = "done";
+    JsonArray list = doc["networks"].to<JsonArray>();
+    for (int i = 0; i < n; i++) {
+        String ssid = WiFi.SSID(i);
+        if (!ssid.length()) continue;  // hidden network
+        bool dup = false;
+        for (JsonObject o : list) {
+            if (ssid == o["ssid"].as<const char*>()) {
+                if (WiFi.RSSI(i) > o["rssi"].as<int>()) o["rssi"] = WiFi.RSSI(i);
+                dup = true;
+            }
+        }
+        if (dup) continue;
+        JsonObject o = list.add<JsonObject>();
+        o["ssid"] = ssid;
+        o["rssi"] = WiFi.RSSI(i);
+        o["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    }
+    send_json(request, 200, doc);
+}
+
+void handle_setup(AsyncWebServerRequest* request) {
+    const config::Settings& s = config::get();
+    if (s.has_admin && session(request) < 0) {
+        uint32_t retry = 0;
+        switch (auth::verify(form(request, "current_password"), retry)) {
+            case auth::LoginOk: break;
+            case auth::LoginThrottled: return send_fail(request, 429, "too many attempts, wait a moment");
+            default: return send_fail(request, 401, "current admin password is wrong");
+        }
+    }
+    String ssid = form(request, "ssid");
+    String wifi_password = form(request, "wifi_password");
+    String admin = form(request, "admin_password");
+    String hostname = form(request, "hostname");
+    hostname.toLowerCase();
+    long port = form(request, "port").toInt();
+    if (!wifi_password.length() && ssid == s.ssid) wifi_password = s.wifi_password;  // keep the saved one
+
+    if (ssid.length() < 1 || ssid.length() > 32) return send_fail(request, 400, "network name must be 1-32 bytes");
+    if (wifi_password.length() && (wifi_password.length() < 8 || wifi_password.length() > 63))
+        return send_fail(request, 400, "Wi-Fi password must be 8-63 characters (or empty for an open network)");
+    if (!s.has_admin && !admin.length()) return send_fail(request, 400, "an admin password is required");
+    if (admin.length() && (admin.length() < config::kMinAdminPassword || admin.length() > 64))
+        return send_fail(request, 400, "admin password must be 8-64 characters");
+    if (!config::valid_hostname(hostname))
+        return send_fail(request, 400, "hostname: 1-32 of a-z, 0-9 and '-', not starting or ending with '-'");
+    if (port < 1 || port > 65535) return send_fail(request, 400, "port must be 1-65535");
+
+    config::save(ssid, wifi_password, admin, hostname, (uint16_t)port);
+    if (admin.length()) auth::logout_all();
+    JsonDocument doc;
+    doc["ok"] = true;
+    doc["hostname"] = hostname;
+    doc["port"] = port;
+    send_json(request, 200, doc);
+    g_restart_at = millis() + 1500;
+}
+
+void handle_factory_reset(AsyncWebServerRequest* request) {
+    if (!require_session(request)) return;
+    config::erase();
+    auth::logout_all();
+    JsonDocument doc;
+    doc["ok"] = true;
+    send_json(request, 200, doc);
+    g_restart_at = millis() + 1500;
+}
+
 void handle_info(AsyncWebServerRequest* request) {
+    if (!require_session(request)) return;
     expansion::Stats s = expansion::stats();
     JsonDocument doc;
     doc["version"] = kVersion;
@@ -185,93 +461,197 @@ void handle_info(AsyncWebServerRequest* request) {
     link["dropped_events"] = s.dropped_events;
     link["tx_overflows"] = s.tx_overflows;
     link["last_error"] = s.last_error;
-    String out;
-    serializeJson(doc, out);
-    request->send(200, "application/json", out);
+    send_json(request, 200, doc);
 }
 
-// Development aid for measurements (no auth before Phase 4): POST /api/baud?value=921600
+// Measurement aid: POST /api/baud?value=921600
 void handle_baud(AsyncWebServerRequest* request) {
-    if (!request->hasParam("value")) return request->send(400, "text/plain", "value missing");
+    if (!require_session(request)) return;
+    if (!request->hasParam("value")) return send_fail(request, 400, "value missing");
     uint32_t baud = request->getParam("value")->value().toInt();
-    if (baud < kMinBaud || baud > kMaxBaud) return request->send(400, "text/plain", "out of range");
+    if (baud < kMinBaud || baud > kMaxBaud) return send_fail(request, 400, "out of range");
     expansion::set_baud(baud);
     logf("baud change to %lu requested", (unsigned long)baud);
-    request->send(200, "text/plain", "ok");
+    JsonDocument doc;
+    doc["ok"] = true;
+    send_json(request, 200, doc);
 }
 
-// The ESP32-S2 only has 2.4 GHz. Log whether the configured network is visible (not its name).
-void report_scan() {
-    WiFi.disconnect();  // a scan fails while the station keeps retrying
-    delay(100);
-    int found = WiFi.scanNetworks();
-    bool seen = false;
-    for (int i = 0; i < found; i++) {
-        if (WiFi.SSID(i) == WIFI_SSID) {
-            logf("wifi: network seen on channel %ld, rssi %d, auth %d", (long)WiFi.channel(i), WiFi.RSSI(i),
-                 (int)WiFi.encryptionType(i));
-            seen = true;
-        }
-    }
-    if (!seen) {
-        logf("wifi: configured network (%u chars) not among %d visible networks (2.4 GHz only)",
-             (unsigned)strlen(WIFI_SSID), found);
-    }
-    WiFi.scanDelete();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+void start_http(uint16_t port) {
+    server = new AsyncWebServer(port);
+    ws.onEvent(on_ws_event);
+    server->addHandler(&ws);
+    server->on("/api/state", HTTP_GET, handle_state);
+    server->on("/api/login", HTTP_POST, handle_login);
+    server->on("/api/logout", HTTP_POST, handle_logout);
+    server->on("/api/scan", HTTP_GET, handle_scan);
+    server->on("/api/setup", HTTP_POST, handle_setup);
+    server->on("/api/factory-reset", HTTP_POST, handle_factory_reset);
+    server->on("/api/info", HTTP_GET, handle_info);
+    server->on("/api/baud", HTTP_POST, handle_baud);
+    // In setup mode the start page is the setup page.
+    server->rewrite("/", "/setup.html").setFilter([](AsyncWebServerRequest*) { return g_setup_mode; });
+    server->serveStatic("/", LittleFS, "/").setDefaultFile("index.html").setCacheControl("no-cache");
+    server->onNotFound([](AsyncWebServerRequest* r) {
+        // Captive portal: phones probe some well-known URL after joining; send them to the setup page.
+        if (g_setup_mode) return r->redirect("http://192.168.4.1/setup.html");
+        r->send(404, "text/plain", "not found");
+    });
+    server->begin();
 }
 
-void start_wifi() {
-    WiFi.mode(WIFI_STA);
-    WiFi.setHostname(DEVICE_HOSTNAME);
-    WiFi.setSleep(false);  // modem sleep adds 100+ ms latency to every packet
-    WiFi.setAutoReconnect(true);
+// ------------------------------------------------------------------------------------------ Wi-Fi ----
+
+void on_wifi_events() {
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { logf("wifi: got %s", WiFi.localIP().toString().c_str()); },
                  ARDUINO_EVENT_WIFI_STA_GOT_IP);
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
             logf("wifi: disconnected, reason %u", info.wifi_sta_disconnected.reason);
         },
         ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { logf("setup: a device joined the access point"); },
+                 ARDUINO_EVENT_WIFI_AP_STACONNECTED);
+}
+
+void begin_station() {
+    const config::Settings& s = config::get();
+    WiFi.begin(s.ssid.c_str(), s.wifi_password.length() ? s.wifi_password.c_str() : nullptr);
+}
+
+// Tries the saved network for a while. Returns true when connected.
+bool connect_saved() {
+    if (!config::complete()) return false;
+    WiFi.mode(WIFI_STA);
+    WiFi.setHostname(config::get().hostname.c_str());
+    WiFi.setSleep(false);  // modem sleep adds 100+ ms latency to every packet
+    WiFi.setAutoReconnect(true);
+    begin_station();
+    uint32_t start = millis();
+    while (millis() - start < kConnectWaitMs) {
+        if (WiFi.status() == WL_CONNECTED) return true;
+        delay(100);
+    }
+    return false;
+}
+
+void start_setup_ap() {
+    g_setup_mode = true;
+    uint8_t mac[6];
+    WiFi.macAddress(mac);
+    char ssid[24];
+    snprintf(ssid, sizeof(ssid), "FLIPPER-SETUP-%02X%02X", mac[4], mac[5]);
+    g_ap_ssid = ssid;
+    // 8 characters without look-alikes (no 0/O, 1/I), about 40 bits; new on every boot.
+    static const char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    g_ap_password = "";
+    for (int i = 0; i < 8; i++) g_ap_password += kAlphabet[esp_random() % 32];
+
+    WiFi.disconnect();
+    WiFi.mode(WIFI_AP_STA);  // the station interface is needed for network scans
+    WiFi.setSleep(false);
+    WiFi.softAPConfig(kApIp, kApIp, IPAddress(255, 255, 255, 0));
+    WiFi.softAP(g_ap_ssid.c_str(), g_ap_password.c_str());
+    dns.start(53, "*", kApIp);
+    logf("setup: access point %s, password %s", g_ap_ssid.c_str(), g_ap_password.c_str());
+}
+
+// Setup mode: retry the saved network while nobody uses the access point (the station's channel
+// changes would disturb them). Once it works, reboot into normal mode.
+void setup_mode_tick() {
+    dns.processNextRequest();
+    if (!config::complete()) return;
+    static uint32_t last_try = 0, connected_since = 0;
+    bool busy = WiFi.softAPgetStationNum() > 0;
+    if (WiFi.status() == WL_CONNECTED) {
+        if (busy) {
+            connected_since = 0;
+        } else if (!connected_since) {
+            connected_since = millis();
+        } else if (millis() - connected_since > 10000 && !g_restart_at) {
+            logf("setup: saved network works again, restarting");
+            g_restart_at = millis() + 100;
+        }
+        return;
+    }
+    connected_since = 0;
+    if (busy) {
+        WiFi.disconnect();  // stop retrying while someone sets the board up
+        last_try = millis();
+    } else if (millis() - last_try > kSetupRetryMs && WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
+        last_try = millis();
+        begin_station();
+    }
+}
+
+void normal_mode_tick() {
+    static uint32_t last_ok = 0, last_report = 0;
+    if (WiFi.status() == WL_CONNECTED) {
+        last_ok = millis();
+        if (millis() - last_report > 30000) {
+            last_report = millis();
+            logf("status: ip %s rssi %d flipper %d rpc %d", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
+                 expansion::flipper_up(), expansion::rpc_up());
+        }
+    } else if (millis() - last_ok > kOfflineRebootMs && !g_restart_at) {
+        logf("wifi: offline for %lu s, restarting", (unsigned long)(kOfflineRebootMs / 1000));
+        g_restart_at = millis() + 100;  // the next boot opens the setup access point if it stays down
+    }
+}
+
+void boot_button_tick() {
+    static uint32_t pressed_since = 0;
+    if (digitalRead(kBootButton) == LOW) {
+        if (!pressed_since) pressed_since = millis();
+        if (millis() - pressed_since > kFactoryResetMs && !g_restart_at) {
+            logf("BOOT held: factory reset");
+            config::erase();
+            g_restart_at = millis() + 100;
+        }
+    } else {
+        pressed_since = 0;
+    }
 }
 
 }  // namespace
 
 void setup() {
     log_begin();
+    pinMode(kBootButton, INPUT_PULLUP);
     expansion::begin(kUart, kTxPin, kRxPin, kBaud);
-
+    config::begin();
     if (!LittleFS.begin(false, "/littlefs", 10, "assets")) logf("assets: mount failed (run uploadfs)");
-    start_wifi();
-    if (MDNS.begin(DEVICE_HOSTNAME)) MDNS.addService("http", "tcp", kHttpPort);
 
-    ws.onEvent(on_ws_event);
-    server.addHandler(&ws);
-    server.on("/api/info", HTTP_GET, handle_info);
-    server.on("/api/baud", HTTP_POST, handle_baud);
-    server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html").setCacheControl("no-cache");
-    server.onNotFound([](AsyncWebServerRequest* r) { r->send(404, "text/plain", "not found"); });
-    server.begin();
-    logf("flipper-wifi-remote %s started", kVersion);
+    WiFi.persistent(false);  // settings come from our own NVS namespace only
+    on_wifi_events();
+    const config::Settings& s = config::get();
+    if (connect_saved()) {
+        if (MDNS.begin(s.hostname.c_str())) MDNS.addService("http", "tcp", s.port);
+        start_http(s.port);
+        logf("flipper-wifi-remote %s started at http://%s.local:%u/", kVersion, s.hostname.c_str(), s.port);
+    } else {
+        logf(config::complete() ? "wifi: saved network not reachable, starting setup" : "not set up yet");
+        start_setup_ap();
+        start_http(80);  // phones look for the captive portal on port 80
+        logf("flipper-wifi-remote %s in setup mode", kVersion);
+    }
 }
 
 void loop() {
     pump_events();
+    show_setup_screen();
+    if (g_setup_mode) setup_mode_tick();
+    else normal_mode_tick();
+    boot_button_tick();
+
     static uint32_t last_cleanup = 0;
     if (millis() - last_cleanup > 1000) {
         last_cleanup = millis();
         ws.cleanupClients(2);
+        close_unauthenticated();
     }
-    static uint32_t last_report = 0;
-    if (WiFi.status() == WL_CONNECTED && millis() - last_report > 30000) {
-        last_report = millis();
-        logf("status: ip %s rssi %d flipper %d rpc %d", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
-             expansion::flipper_up(), expansion::rpc_up());
-    }
-    static uint32_t last_scan = 0;
-    if (WiFi.status() != WL_CONNECTED && millis() - last_scan > 20000) {
-        last_scan = millis();
-        report_scan();
+    if (g_restart_at && (int32_t)(millis() - g_restart_at) >= 0) {
+        delay(200);
+        ESP.restart();
     }
     delay(1);
 }
