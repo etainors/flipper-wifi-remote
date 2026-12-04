@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setup — Flipper Remote</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main class="page">
+  <h1>Flipper Remote setup</h1>
+  <p class="sub" id="sub">Loading…</p>
+
+  <form id="form" hidden>
+    <div class="card" id="current-card" hidden>
+      <h2>Current admin password</h2>
+      <label class="field"><span>Needed to change the settings</span>
+        <input id="current" type="password" autocomplete="current-password"></label>
+    </div>
+
+    <div class="card">
+      <h2>Wi-Fi network</h2>
+      <label class="field"><span>Network (2.4 GHz only)</span>
+        <div class="netrow">
+          <select id="network"><option value="">Scanning…</option></select>
+          <button type="button" id="rescan">Rescan</button>
+        </div></label>
+      <label class="field" id="ssid-field" hidden><span>Network name</span>
+        <input id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></label>
+      <label class="field"><span>Wi-Fi password</span>
+        <input id="wifi-password" type="password" autocomplete="off" maxlength="63"></label>
+    </div>
+
+    <div class="card">
+      <h2>Admin password</h2>
+      <label class="field"><span id="admin-label">Protects the remote (at least 8 characters)</span>
+        <input id="admin" type="password" autocomplete="new-password" maxlength="64"></label>
+      <label class="field"><span>Repeat it</span>
+        <input id="admin2" type="password" autocomplete="new-password" maxlength="64"></label>
+      <label class="check"><input type="checkbox" id="show"> Show passwords</label>
+    </div>
+
+    <div class="card">
+      <h2>Address</h2>
+      <label class="field"><span>Hostname: the remote opens at http://&lt;hostname&gt;.local</span>
+        <input id="hostname" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"
+          pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"></label>
+      <label class="field"><span>HTTP port</span>
+        <input id="port" type="number" min="1" max="65535" inputmode="numeric"></label>
+    </div>
+
+    <button class="primary" id="save">Save and restart</button>
+    <p class="error" id="error"></p>
+  </form>
+
+  <div class="card" id="done" hidden>
+    <div class="ok-box" id="done-text"></div>
+  </div>
+
+  <div class="card" id="more" hidden>
+    <h2>More</h2>
+    <div class="row">
+      <a class="btn" href="./">Back to the remote</a>
+      <button type="button" id="reset" class="danger">Erase all settings</button>
+    </div>
+  </div>
+</main>
+<script type="module" src="js/setup.js"></script>
+</body>
+</html>

@@ -12,11 +12,14 @@ export { RpcError };
 /**
  * WebSocket to a backend. Reconnects automatically.
  * Events: 'open', 'close', 'hello' (detail: hello msg), 'status' (detail: status msg),
- *         'binary' (detail: Uint8Array), 'control' (detail: any other JSON message).
+ *         'binary' (detail: Uint8Array), 'control' (detail: any other JSON message),
+ *         'authfail' (detail: error text; the backend wants a login and the token is missing or invalid).
+ * With `token`, a backend that asks for a password (hello caps.auth "password") is sent it right away.
  */
 export class Connection extends EventTarget {
-  constructor(url, { WebSocketImpl = globalThis.WebSocket, reconnect = true } = {}) {
+  constructor(url, { WebSocketImpl = globalThis.WebSocket, reconnect = true, token = '' } = {}) {
     super();
+    this.token = token;
     this.url = url;
     this.WebSocketImpl = WebSocketImpl;
     this.reconnect = reconnect;
@@ -68,11 +71,17 @@ export class Connection extends EventTarget {
   _onText(text) {
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
-    if (msg.type === 'hello') { this.hello = msg; this.emit('hello', msg); return; }
+    if (msg.type === 'hello') {
+      this.hello = msg;
+      this.emit('hello', msg);
+      if (msg.caps && msg.caps.auth === 'password') this._login();
+      return;
+    }
     if (msg.type === 'status') {
       // Another controller replaced us: do not reconnect on our own, or two clients would keep
       // taking the connection from each other. connect() again to take control back.
       if (msg.reason === 'taken over' && !msg.rpc) { this.stopped = true; this.takenOver = true; }
+      if (msg.reason === 'logged out' && !msg.rpc) { this.stopped = true; this.emit('authfail', 'logged out'); }
       this.status = msg;
       this.emit('status', msg);
       return;
@@ -85,6 +94,14 @@ export class Connection extends EventTarget {
       return;
     }
     this.emit('control', msg);
+  }
+
+  async _login() {
+    if (!this.token) { this.stopped = true; this.emit('authfail', 'login required'); return; }
+    try {
+      const r = await this.request({ type: 'auth', token: this.token });
+      if (!r.ok) { this.stopped = true; this.emit('authfail', r.error || 'login failed'); this.ws && this.ws.close(); }
+    } catch { /* connection closed: reconnect logic handles it */ }
   }
 
   sendBinary(bytes) {

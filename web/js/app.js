@@ -4,10 +4,11 @@ import { Connection, RpcClient } from './rpc.js';
 import { FileType } from './proto.js';
 import { Screen } from './screen.js';
 import { HELPER_PATH } from './helper.js';
+import { getToken, logout } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-const conn = new Connection(wsUrl);
+const conn = new Connection(wsUrl, { token: getToken() });
 const rpc = new RpcClient(conn);
 const screen = new Screen($('screen'));
 let deviceName = '';
@@ -29,6 +30,9 @@ $('takeover').addEventListener('click', () => { $('takeover').hidden = true; mes
 conn.addEventListener('hello', (e) => {
   const h = e.detail;
   $('pill-backend').textContent = h.backend;
+  const login = !!(h.caps && h.caps.auth === 'password');
+  $('settings').hidden = !login;
+  $('logout').hidden = !login;
   const mode = rpc.cliMode;
   $('cli-off').hidden = mode !== 'none';
   $('cli-form').hidden = mode === 'none';
@@ -36,6 +40,16 @@ conn.addEventListener('hello', (e) => {
   $('cli-hint-helper').hidden = mode !== 'helper';
   for (const id of ['led-set', 'led-off', 'vibro']) $(id).disabled = mode === 'none';
 });
+// The backend wants a login (Wi-Fi board): no token, an expired one, or we were logged out.
+conn.addEventListener('authfail', (e) => {
+  location.replace(`login.html${e.detail === 'logged out' ? '?out=1' : ''}`);
+});
+$('logout').addEventListener('click', async () => {
+  conn.close();
+  await logout();
+  location.replace('login.html?out=1');
+});
+
 conn.addEventListener('status', (e) => {
   const s = e.detail;
   pill('pill-flipper', !!s.flipper);
@@ -399,11 +413,14 @@ $('d-reboot').addEventListener('click', async () => {
 });
 
 // ------------------------------------------------------------- layout ----
+// The stage has a fixed design size (wide on desktops, upright on phones, see app.css) and is scaled
+// to fit the window.
 const stage = $('stage');
 function fit() {
-  const k = Math.min(1, (innerWidth - 24) / 900);
+  const w = stage.offsetWidth, h = stage.offsetHeight;
+  const k = Math.min(1, (innerWidth - (w < 900 ? 8 : 24)) / w);
   stage.style.transform = `scale(${k})`;
-  stage.style.marginBottom = `${380 * (k - 1)}px`;
+  stage.style.marginBottom = `${h * (k - 1)}px`;
 }
 addEventListener('resize', fit);
 fit();

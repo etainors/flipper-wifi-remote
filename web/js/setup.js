@@ -1,0 +1,140 @@
+// Setup page: Wi-Fi network, admin password, hostname and HTTP port (POST /api/setup).
+// Opens from the setup access point (captive page) and, after login, from the remote's Settings button.
+
+import { api, errorText, setToken } from './session.js';
+
+const $ = (id) => document.getElementById(id);
+const OTHER = '\u0000other';
+let state = null;
+
+function bars(rssi) {
+  return rssi >= -55 ? '▂▄▆█' : rssi >= -67 ? '▂▄▆' : rssi >= -78 ? '▂▄' : '▂';
+}
+
+function chosenSsid() {
+  return $('network').value === OTHER ? $('ssid').value : $('network').value;
+}
+
+function updatePasswordHint() {
+  const same = state && state.ssid && chosenSsid() === state.ssid;
+  $('wifi-password').placeholder = same ? 'leave empty to keep the saved password' : 'empty for an open network';
+}
+
+async function scan(refresh) {
+  const sel = $('network');
+  const keep = chosenSsid() || (state && state.ssid) || '';
+  sel.replaceChildren(new Option('Scanning…', ''));
+  $('rescan').disabled = true;
+  try {
+    let r;
+    for (let i = 0; i < 20; i++) {
+      r = await api(`api/scan${refresh && i === 0 ? '?refresh=1' : ''}`);
+      if (r.state !== 'scanning') break;
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+    const nets = (r.networks || []).sort((a, b) => b.rssi - a.rssi);
+    sel.replaceChildren(new Option(nets.length ? 'Choose a network…' : 'No networks found', ''));
+    for (const n of nets) sel.add(new Option(`${n.ssid}  ${bars(n.rssi)}${n.secure ? ' 🔒' : ''}`, n.ssid));
+    sel.add(new Option('Other (hidden network)…', OTHER));
+    if (keep && nets.some((n) => n.ssid === keep)) sel.value = keep;
+    else if (keep) { sel.value = OTHER; $('ssid').value = keep; }
+  } catch {
+    sel.replaceChildren(new Option('Scan failed', ''), new Option('Other (hidden network)…', OTHER));
+  } finally {
+    $('rescan').disabled = false;
+    $('ssid-field').hidden = sel.value !== OTHER;
+    updatePasswordHint();
+  }
+}
+
+async function start() {
+  try {
+    state = await api('api/state');
+  } catch {
+    $('sub').textContent = 'The board does not answer.';
+    return;
+  }
+  const setup = state.mode === 'setup';
+  if (!setup && state.has_admin && !state.logged_in) {
+    // Settings from the normal network: log in first.
+    location.replace('login.html');
+    return;
+  }
+  $('sub').textContent = setup
+    ? (state.configured ? 'The saved network could not be reached. Check or change the settings below.'
+      : 'Choose the network the board should join and set a password for the remote.')
+    : 'Change the board\'s settings. It restarts after saving.';
+  $('current-card').hidden = !state.has_admin || state.logged_in;
+  $('current').required = !$('current-card').hidden;
+  $('admin').required = $('admin2').required = !state.has_admin;
+  if (state.has_admin) $('admin-label').textContent = 'New admin password (leave empty to keep the current one)';
+  $('hostname').value = state.hostname || 'flipper';
+  $('port').value = state.port || 80;
+  $('more').hidden = !state.logged_in;
+  $('form').hidden = false;
+  scan(false);
+}
+
+$('network').addEventListener('change', () => {
+  $('ssid-field').hidden = $('network').value !== OTHER;
+  if (!$('ssid-field').hidden) $('ssid').focus();
+  updatePasswordHint();
+});
+$('ssid').addEventListener('input', updatePasswordHint);
+$('rescan').addEventListener('click', () => scan(true));
+$('show').addEventListener('change', (e) => {
+  for (const id of ['current', 'wifi-password', 'admin', 'admin2']) $(id).type = e.target.checked ? 'text' : 'password';
+});
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('error');
+  err.textContent = '';
+  const ssid = chosenSsid();
+  if (!ssid) { err.textContent = 'Choose a network.'; return; }
+  if ($('admin').value !== $('admin2').value) { err.textContent = 'The admin passwords do not match.'; return; }
+  if ($('admin').value && $('admin').value.length < 8) { err.textContent = 'The admin password needs at least 8 characters.'; return; }
+  $('save').disabled = true;
+  try {
+    const r = await api('api/setup', {
+      method: 'POST',
+      form: {
+        ssid, wifi_password: $('wifi-password').value, admin_password: $('admin').value,
+        current_password: $('current').value, hostname: $('hostname').value.trim().toLowerCase(),
+        port: $('port').value,
+      },
+    });
+    if (!r.ok) { err.textContent = errorText(r); return; }
+    if ($('admin').value) setToken('');  // the board logs everyone out when the password changes
+    const url = `http://${r.hostname}.local${Number(r.port) === 80 ? '' : `:${r.port}`}/`;
+    $('form').hidden = true;
+    $('more').hidden = true;
+    $('done').hidden = false;
+    $('done-text').replaceChildren(
+      'Saved. The board restarts and joins ', Object.assign(document.createElement('b'), { textContent: ssid }), '.',
+      document.createElement('br'), document.createElement('br'),
+      'Connect this phone or computer to the same network, then open ',
+      Object.assign(document.createElement('code'), { textContent: url }),
+      document.createElement('br'), document.createElement('br'),
+      'If the board cannot join the network, the setup access point comes back after about 20 seconds.',
+    );
+  } catch {
+    err.textContent = 'The board does not answer.';
+  } finally {
+    $('save').disabled = false;
+  }
+});
+
+$('reset').addEventListener('click', async () => {
+  if (!confirm('Erase the network, admin password, hostname and port? The board restarts in setup mode.')) return;
+  const r = await api('api/factory-reset', { method: 'POST' });
+  if (!r.ok) { $('error').textContent = errorText(r); return; }
+  setToken('');
+  $('form').hidden = true;
+  $('more').hidden = true;
+  $('done').hidden = false;
+  $('done-text').textContent = 'Settings erased. The board restarts and opens its setup access point; '
+    + 'its name and password are shown on the Flipper\'s screen.';
+});
+
+start();

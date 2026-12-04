@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Log in — Flipper Remote</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main class="page">
+  <h1>Flipper Remote</h1>
+  <p class="sub" id="sub">Log in to control the Flipper.</p>
+  <form class="card" id="form">
+    <label class="field"><span>Admin password</span>
+      <input id="password" type="password" autocomplete="current-password" required autofocus></label>
+    <button class="primary" id="go">Log in</button>
+    <p class="error" id="error"></p>
+  </form>
+  <p class="hint">Only one browser controls the Flipper at a time; logging in here takes control from any other.
+    Forgot the password? Hold the board's BOOT button for 5 seconds to erase all settings and set it up again.</p>
+</main>
+<script type="module" src="js/login.js"></script>
+</body>
+</html>
