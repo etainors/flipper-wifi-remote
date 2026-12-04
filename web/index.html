@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flipper Remote</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="bar">
+  <span id="title">Flipper Remote</span>
+  <span class="pill" id="pill-backend">backend</span>
+  <span class="pill" id="pill-flipper">flipper</span>
+  <span class="pill" id="pill-rpc">rpc</span>
+  <span id="msg"></span>
+  <button id="takeover" type="button" hidden>Take control</button>
+</header>
+
+<div id="stage-wrap">
+<div id="stage">
+  <div id="shadow"><div id="shell" class="shape"></div></div>
+  <div id="rim" class="shape"></div>
+  <div id="bezel"><canvas id="screen" width="128" height="64"></canvas></div>
+  <div id="dot" title="LED"></div>
+  <div id="disc">
+    <button class="b dir" id="up" data-k="up" aria-label="Up"><svg viewBox="0 0 30 30"><polygon points="15,4 27,24 3,24"/></svg></button>
+    <button class="b dir" id="down" data-k="down" aria-label="Down"><svg viewBox="0 0 30 30"><polygon points="15,26 27,6 3,6"/></svg></button>
+    <button class="b dir" id="left" data-k="left" aria-label="Left"><svg viewBox="0 0 30 30"><polygon points="4,15 24,3 24,27"/></svg></button>
+    <button class="b dir" id="right" data-k="right" aria-label="Right"><svg viewBox="0 0 30 30"><polygon points="26,15 6,3 6,27"/></svg></button>
+    <button class="b" id="ok" data-k="ok" aria-label="OK"></button>
+  </div>
+  <button class="b" id="back" data-k="back" aria-label="Back"><svg viewBox="0 0 26 26"><path d="M9 6 L4 11 L9 16 M4 11 H16 a6 6 0 0 1 0 12 H11"/></svg></button>
+  <div id="name">Flipper</div>
+</div>
+</div>
+<p id="keys">Keys: arrows, Enter/Space = OK, Backspace/Esc = Back. Hold 0.5 s = long press.
+  <button id="png" type="button">Save PNG</button></p>
+
+<nav id="tabs">
+  <button data-tab="files" class="on">Files</button>
+  <button data-tab="cli">CLI</button>
+  <button data-tab="device">Device</button>
+</nav>
+
+<section id="tab-files" class="tab on">
+  <div class="row">
+    <button id="f-up" title="Parent folder">↑</button>
+    <input id="f-path" value="/ext" spellcheck="false">
+    <button id="f-go">Open</button>
+    <button id="f-refresh">Refresh</button>
+    <label class="btn">Upload<input id="f-upload" type="file" multiple hidden></label>
+    <span id="f-status"></span>
+  </div>
+  <table id="f-table"><thead><tr><th>Name</th><th class="num">Size</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section id="tab-cli" class="tab">
+  <p id="cli-off" hidden>This backend has no native CLI.</p>
+  <pre id="cli-out"></pre>
+  <form id="cli-form" class="row">
+    <span class="prompt">&gt;:</span>
+    <input id="cli-line" autocomplete="off" spellcheck="false" placeholder="e.g. info power">
+    <button>Run</button>
+    <button type="button" id="cli-clear">Clear</button>
+  </form>
+  <p class="hint">The screen mirror pauses while a command runs. Interactive commands end after the timeout.</p>
+</section>
+
+<section id="tab-device" class="tab">
+  <table id="d-table"><tbody></tbody></table>
+  <div class="row">
+    <button id="d-refresh">Refresh</button>
+    <button id="d-reboot" class="danger">Reboot</button>
+  </div>
+</section>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
