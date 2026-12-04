@@ -5,8 +5,10 @@ expansion module — no USB cable to a computer required.
 
 用官方 Wi-Fi 開發板（ESP32-S2）當作擴充模組，透過 Wi-Fi 從瀏覽器遙控 Flipper Zero，不需要用 USB 接電腦。
 
-> **Status / 狀態:** Phase 1 done: the web app works over USB through the desktop bridge. The Wi-Fi board
-> firmware is not written yet. / 第 1 階段完成：網頁可透過桌面橋接程式以 USB 使用。Wi-Fi 板韌體尚未開始。
+> **Status / 狀態:** Phases 1–2 done: the web app works over USB through the desktop bridge, and the helper
+> app runs CLI commands without a text CLI. The Wi-Fi board firmware is not written yet.
+> / 第 1–2 階段完成：網頁可透過桌面橋接程式以 USB 使用，輔助 App 可在沒有文字 CLI 時執行 CLI 指令。
+> Wi-Fi 板韌體尚未開始。
 
 ## Idea / 構想
 
@@ -45,11 +47,31 @@ a newer one takes over and the older one shows a **Take control** button.
 網頁可以鏡像畫面、送按鍵（滑鼠或鍵盤；按住 0.5 秒為長按）、瀏覽／下載／上傳檔案、執行 CLI 指令、重開機。
 同時只有一個瀏覽器能控制 Flipper；新的連線會接手，舊的頁面會顯示 **Take control** 按鈕。
 
+### Helper mode / 輔助模式
+
+The Wi-Fi board has no text CLI, so there the web app runs CLI commands through the helper app
+([helper-fap/](helper-fap/README.md)). To try that path over USB:
+
+Wi-Fi 板沒有文字 CLI，所以網頁要透過輔助 App（[helper-fap/](helper-fap/README.md)）執行 CLI 指令。
+要用 USB 試這條路徑：
+
+```bash
+helper-fap/build.sh                          # needs ufbt; bundles the FAP with the web app / 需要 ufbt
+python3 bridge/flipper_bridge.py --cli helper
+```
+
+Then open the **Device** tab and press **Install / update** once. CLI commands, the LED and vibration now go
+through the helper; they only work while the Flipper shows the desktop (no other app open).
+
+接著打開 **Device** 分頁，按一次 **Install / update**。之後 CLI 指令、LED 與震動都經由輔助 App；
+只有在 Flipper 停在主畫面（沒有其他 App 開著）時才能用。
+
 Tests / 測試：
 
 ```bash
-node --test web/test/                       # codec unit tests (Node 22+) / 編解碼器單元測試
+node --test web/test/                       # unit tests (Node 22+) / 單元測試
 node web/test/live_smoke.mjs                # end-to-end against a running bridge and a real Flipper / 實機端對端測試
+node web/test/helper_live.mjs --matrix      # helper app, bridge started with --cli helper / 輔助 App 實機測試
 ```
 
 ## Documents / 文件

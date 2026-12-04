@@ -143,44 +143,64 @@ motor. A small Flipper app fills the gap.
 
 Expansion 的 RPC 工作階段**沒有文字 CLI**，RPC 也沒有控制 RGB LED 或震動馬達的指令。由一個小型 Flipper App 補足。
 
-- Installed on the SD card; launched by the web app through RPC **app start** with an argument string,
-  e.g. `cli "led r 255"`. Before launching, the web app checks RPC **app lock status**; if another app is
-  running, the UI asks the user to return to the desktop.
+- Installed on the SD card (`/ext/apps/Tools/fwr_helper.fap`); the web app installs and updates it through
+  RPC storage writes, without reflashing the board.
+- Launched through RPC **app start** with the argument `RPC`, which gives it the RPC context. Before
+  launching, the web app checks RPC **app lock status**; if another app is open, the UI asks the user to
+  return to the desktop. Protocol: [PROTOCOL.md](PROTOCOL.md) §3.
 - **Generic CLI runner:** opens the system CLI command registry (`furi_record_open(RECORD_CLI)`), creates a
-  pipe (`pipe_alloc`) and a private shell (`cli_shell_alloc`), feeds the command line, and returns the output
-  to the web app via RPC **app data exchange**. All of these are public in the official SDK (API 88.x).
+  pipe (`pipe_alloc`) and a private shell (`cli_shell_alloc`), types the command line, and streams the output
+  back via RPC **app data exchange**. All of these are public in the official SDK (API 88.x).
 - Creates **no view port**, so the screen keeps showing the desktop while it runs.
-- Long-running effects (e.g. a color cycle) keep the app running until the web app sends a stop message or
-  RPC **app exit**.
-- The FAP itself can be updated from the web app through RPC storage writes, without reflashing the board.
+- Exits shortly after the last request, so it does not keep the loader locked.
 
-**[verify]**
-- Which CLI commands refuse to run while an app (the helper itself) holds the loader lock.
-- Whether an LED color set by the helper persists after the helper exits.
-- Whether RPC app start works while the desktop is keypad-locked.
-- Visible side effects (flicker, sounds) when the helper starts and exits.
+**Results on a Flipper Zero, firmware 1.5.1** (`web/test/helper_live.mjs`, bridge in `--cli helper` mode):
 
-If a needed command is refused, the helper implements that function directly through the notification
-service instead of the CLI.
+| Question / 問題 | Result / 結果 |
+|---|---|
+| Start-up latency | 60–80 ms from app start to `APP_STARTED`; first answer after 70–90 ms; exit about 5 ms. |
+| Side effects | None seen: no screen frame during start or exit, no sound. |
+| Keypad-locked desktop | App start works; the desktop stays locked and the lock screen stays visible. |
+| Another app open | App start fails with `ERROR_APP_SYSTEM_LOCKED`; the web app shows "return to the desktop". |
+| Commands that run | `info`, `device_info`, `uptime`, `date`, `free`, `free_blocks`, `power`, `input`, `storage`, `loader`, `log`, `top`, `neofetch` (all flagged parallel-safe in the firmware). |
+| Commands refused | `led`, `vibro`, `gpio`, `i2c`, `sysctl`, `crypto`, `bt`, `update`, `js`, `ir`, `subghz`, `rfid`, `ikey`, `onewire`, `buzzer` ("cannot be run while an application is open"). |
+| LED / vibration | Done by the helper through the notification service (`fallback`). Both work. |
+| LED after exit | The color stays after the helper exits (same internal layer as the `led` command). It replaces the charge indicator until the charge state changes again. |
+| Endless commands | `top`, `log`: Ctrl-C on timeout returns to the prompt; the shell stays usable. |
+
+Caveat: the helper's private shell registers `help`, `?` and `exit` in the shared command registry and
+removes them when it stops. A USB CLI session that was already open then reports "could not find command
+`help`"; a new USB session has them again. The Wi-Fi board has no USB CLI, so this only matters during
+development.
 
 ---
 
-- 安裝在 SD 卡上；網頁透過 RPC **app start** 帶參數字串啟動它，例如 `cli "led r 255"`。啟動前網頁先查
-  RPC **app lock status**，若有其他 App 在執行，介面會請使用者回到主畫面。
+- 安裝在 SD 卡上（`/ext/apps/Tools/fwr_helper.fap`）；網頁透過 RPC 寫檔安裝與更新，不需重燒 Wi-Fi 板。
+- 透過 RPC **app start** 帶參數 `RPC` 啟動，藉此取得 RPC context。啟動前網頁先查 RPC **app lock status**，
+  若有其他 App 開著，介面會請使用者回到主畫面。協定見 [PROTOCOL.md](PROTOCOL.md) §3。
 - **通用 CLI 執行器：** 開啟系統 CLI 指令表（`furi_record_open(RECORD_CLI)`），建立 pipe（`pipe_alloc`）與
-  私有 shell（`cli_shell_alloc`），送入指令並透過 RPC **app data exchange** 把輸出傳回網頁。這些在官方 SDK
-  （API 88.x）中都是公開的。
+  私有 shell（`cli_shell_alloc`），把指令打進去，再透過 RPC **app data exchange** 把輸出逐段傳回網頁。
+  這些在官方 SDK（API 88.x）中都是公開的。
 - **不建立 view port**，執行時螢幕仍顯示主畫面。
-- 持續性的效果（例如彩色循環）會讓 App 保持執行，直到網頁送出停止訊息或 RPC **app exit**。
-- 輔助 App 本身可由網頁透過 RPC 寫檔更新，不需重燒 Wi-Fi 板。
+- 最後一個請求後很快就結束，不會一直佔著 loader。
 
-**[verify]**
-- 哪些 CLI 指令在有 App（也就是輔助 App 自己）佔用 loader 時會拒絕執行。
-- 輔助 App 設定的 LED 顏色在 App 結束後是否維持。
-- 主畫面處於按鍵鎖定時，RPC app start 能否執行。
-- 輔助 App 啟動與結束時是否有可見的副作用（閃爍、聲音）。
+**實測結果（Flipper Zero，韌體 1.5.1）**（`web/test/helper_live.mjs`，橋接程式使用 `--cli helper` 模式）：
 
-若需要的指令被拒絕，輔助 App 改用通知服務直接實作該功能，不經過 CLI。
+| 問題 | 結果 |
+|---|---|
+| 啟動延遲 | app start 到 `APP_STARTED` 約 60–80 ms；第一個回覆約 70–90 ms；結束約 5 ms。 |
+| 副作用 | 沒有觀察到：啟動與結束時沒有畫面更新、沒有聲音。 |
+| 主畫面按鍵鎖定 | 可以啟動；主畫面維持鎖定，鎖定畫面不變。 |
+| 有其他 App 開著 | 啟動失敗（`ERROR_APP_SYSTEM_LOCKED`），網頁顯示「請回到主畫面」。 |
+| 可執行的指令 | `info`、`device_info`、`uptime`、`date`、`free`、`free_blocks`、`power`、`input`、`storage`、`loader`、`log`、`top`、`neofetch`（都是韌體中標記為可並行的指令）。 |
+| 被拒絕的指令 | `led`、`vibro`、`gpio`、`i2c`、`sysctl`、`crypto`、`bt`、`update`、`js`、`ir`、`subghz`、`rfid`、`ikey`、`onewire`、`buzzer`（"cannot be run while an application is open"）。 |
+| LED／震動 | 由輔助 App 透過通知服務處理（`fallback`），兩者都正常。 |
+| 結束後的 LED | 輔助 App 結束後顏色維持（與 `led` 指令同一個內部層）。它會蓋掉充電指示燈，直到充電狀態下次改變。 |
+| 不會結束的指令 | `top`、`log`：逾時送出 Ctrl-C 後回到提示字元，shell 仍可繼續使用。 |
+
+注意：輔助 App 的私有 shell 會在共用指令表中註冊 `help`、`?`、`exit`，停止時再移除。原本已開著的 USB CLI
+工作階段之後會顯示 "could not find command `help`"；重新開一個 USB 工作階段就恢復。Wi-Fi 板沒有 USB CLI，
+所以只影響開發時。
 
 ### 3.6 Generic CLI, unified / 統一的通用 CLI
 
@@ -191,7 +211,8 @@ The web app calls one function, `cli(line) → output`. The backend decides how:
 | Backend / 後端 | Path / 路徑 | Constraint / 限制 |
 |---|---|---|
 | Desktop bridge / 桌面橋接 | Native USB CLI / 原生 USB CLI | Screen pauses briefly. / 畫面短暫停頓。 |
-| Wi-Fi board / Wi-Fi 板 | Helper FAP | Only when no other app is running. / 只能在沒有其他 App 執行時。 |
+| Wi-Fi board / Wi-Fi 板 | Helper FAP | Only when no other app is running; some commands are refused (§3.5). / 只能在沒有其他 App 執行時；部分指令會被拒絕（§3.5）。 |
+| USB bridge `--cli helper` / USB 橋接 `--cli helper` | Helper FAP | Same as the Wi-Fi board, for testing. / 與 Wi-Fi 板相同，供測試用。 |
 
 New CLI-based features are therefore added in the web app only.
 

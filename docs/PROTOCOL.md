@@ -51,7 +51,7 @@ Phase column: the phase in which the web app starts using the field (see [ROADMA
 | 11 | `storage_write_request` | `PB_Storage.WriteRequest` | 1 |
 | 12 | `storage_delete_request` | `PB_Storage.DeleteRequest` | 2 |
 | 13 | `storage_mkdir_request` | `PB_Storage.MkdirRequest` | 2 |
-| 14 / 15 | `storage_md5sum_request` / `_response` | `PB_Storage.Md5sum*` | 2 |
+| 14 / 15 | `storage_md5sum_request` / `_response` | `PB_Storage.Md5sum*` | later / 之後 |
 | 20 | `gui_start_screen_stream_request` | `PB_Gui.StartScreenStreamRequest` | 1 |
 | 21 | `gui_stop_screen_stream_request` | `PB_Gui.StopScreenStreamRequest` | 1 |
 | 22 | `gui_screen_frame` | `PB_Gui.ScreenFrame` | 1 |
@@ -59,7 +59,8 @@ Phase column: the phase in which the web app starts using the field (see [ROADMA
 | 16 | `app_start_request` | `PB_App.StartRequest` | 2 |
 | 17 / 18 | `app_lock_status_request` / `_response` | `PB_App.LockStatus*` | 2 |
 | 47 | `app_exit_request` | `PB_App.AppExitRequest` | 2 |
-| 65 | `app_data_exchange_request` | `PB_App.DataExchangeRequest` | 2 |
+| 58 | `app_state_response` | `PB_App.AppStateResponse` | 2 |
+| 65 | `app_data_exchange_request` | `PB_App.DataExchangeRequest` | 2 (both directions / 雙向) |
 | 66 | `desktop_is_locked_request` | `PB_Desktop.IsLockedRequest` | 2 |
 | 67 | `desktop_unlock_request` | `PB_Desktop.UnlockRequest` | 2 |
 
@@ -81,6 +82,7 @@ Phase column: the phase in which the web app starts using the field (see [ROADMA
 | `PB_Gui.SendInputEventRequest` | 1 `key` enum (`UP`=0, `DOWN`=1, `RIGHT`=2, `LEFT`=3, `OK`=4, `BACK`=5), 2 `type` enum (`PRESS`=0, `RELEASE`=1, `SHORT`=2, `LONG`=3, `REPEAT`=4) |
 | `PB_App.StartRequest` | 1 `name` string, 2 `args` string (max 512 each) |
 | `PB_App.LockStatusResponse` | 1 `locked` bool |
+| `PB_App.AppStateResponse` | 1 `state` enum: `APP_CLOSED`=0, `APP_STARTED`=1 |
 | `PB_App.DataExchangeRequest` | 1 `data` bytes |
 
 **`PB.CommandStatus`** values are copied in full into `proto.js` so that error names can be shown.
@@ -211,9 +213,13 @@ token 可用於 `/ws?token=...` 與 HTTP 上傳（`Authorization: Bearer <token>
 
 #### `cli` (web → backend → web) / `cli`（網頁 → 後端 → 網頁）
 
-Only when `caps.cli` is `"native"`. Runs one command line on the Flipper's text CLI.
+Only when `caps.cli` is `"native"`. Runs one command line on the Flipper's text CLI. With `"helper"` or
+`"none"` the backend answers `cli` with `error` `"native cli disabled"`; the web app then uses the helper FAP
+(§3). The USB bridge reports `"helper"` when started with `--cli helper`, to test the Wi-Fi board's path.
 
-只在 `caps.cli` 為 `"native"` 時使用。在 Flipper 的文字 CLI 執行一行指令。
+只在 `caps.cli` 為 `"native"` 時使用。在 Flipper 的文字 CLI 執行一行指令。為 `"helper"` 或 `"none"` 時，
+後端對 `cli` 回覆 `error` `"native cli disabled"`，網頁改用輔助 App（§3）。USB 橋接程式以 `--cli helper`
+啟動時會回報 `"helper"`，用來測試 Wi-Fi 板的路徑。
 
 ```json
 { "type": "cli", "id": 7, "line": "info power", "timeout": 10 }
@@ -273,3 +279,73 @@ the result:
 - When the controlling WebSocket closes, the backend restarts the RPC session so that the next controller
   starts clean (no screen stream left running).
   / 控制中的 WebSocket 關閉時，後端重開 RPC 工作階段，讓下一個控制者從乾淨狀態開始（不留下執行中的畫面串流）。
+
+## 3. Helper FAP protocol / 輔助 App 協定
+
+Runs over plain Flipper RPC, so it works the same on every backend. Source: `helper-fap/`; client:
+`web/js/helper.js`. Protocol version: `1`.
+
+建立在一般的 Flipper RPC 上，所以在每種後端都一樣。原始碼：`helper-fap/`；用戶端：`web/js/helper.js`。
+協定版本：`1`。
+
+### 3.1 Life cycle / 生命週期
+
+1. The web app checks `app_lock_status`. If an app is open, it asks the user to return to the desktop.
+2. `app_start_request` with `name` = `/ext/apps/Tools/fwr_helper.fap` and `args` = `RPC`. The firmware
+   replaces `RPC` with the session pointer; this is the only way an app gets the RPC context.
+   Errors: `ERROR_APP_SYSTEM_LOCKED` = another app is open, `ERROR_INVALID_PARAMETERS` = file missing,
+   `ERROR_APP_CANT_START` = other.
+3. The helper sends `app_state_response` `APP_STARTED` (`command_id` 0). Requests may be sent after that.
+4. The helper exits on `app_exit_request`, when the RPC session closes, on `loader close`, or after 10 s
+   without a request, and sends `APP_CLOSED`. The web app exits it 1.5 s after its last request so the
+   loader is free for the user.
+
+Started without `RPC` (from the Flipper's menu), it only shows a short dialog and exits.
+
+---
+
+1. 網頁先查 `app_lock_status`。若有 App 開著，請使用者回到主畫面。
+2. `app_start_request`，`name` = `/ext/apps/Tools/fwr_helper.fap`，`args` = `RPC`。韌體會把 `RPC` 換成工作階段
+   指標，App 只有這樣才拿得到 RPC context。錯誤：`ERROR_APP_SYSTEM_LOCKED` = 有其他 App 開著、
+   `ERROR_INVALID_PARAMETERS` = 檔案不存在、`ERROR_APP_CANT_START` = 其他。
+3. 輔助 App 送出 `app_state_response` `APP_STARTED`（`command_id` 0），之後才可以送請求。
+4. 收到 `app_exit_request`、RPC 工作階段結束、`loader close`，或 10 秒沒有請求時結束，並送出 `APP_CLOSED`。
+   網頁在最後一個請求後 1.5 秒讓它結束，把 loader 還給使用者。
+
+不帶 `RPC` 啟動（從 Flipper 選單開啟）時，只顯示一個簡短對話框就結束。
+
+### 3.2 Messages / 訊息
+
+Both directions use `app_data_exchange_request` with UTF-8 text in `data`. Requests from the web app are
+answered with an empty OK once accepted; everything from the helper has `command_id` 0. One request at a time.
+
+雙向都用 `app_data_exchange_request`，`data` 為 UTF-8 文字。網頁送的請求被接受後會先收到空的 OK；
+輔助 App 送出的訊息 `command_id` 都是 0。一次只處理一個請求。
+
+| Request / 請求 | Meaning / 意義 |
+|---|---|
+| `ver` | Reply `v1`. / 回覆 `v1`。 |
+| `cli <timeout_ms> <line>` | Run one CLI line; timeout clamped to 500–60000 ms. / 執行一行 CLI；逾時限制在 500–60000 ms。 |
+
+Replies start with one kind character / 回覆的第一個字元是種類：
+
+| Kind / 種類 | Meaning / 意義 |
+|---|---|
+| `o` | Output chunk (≤ 384 bytes; a UTF-8 character may be split across chunks). / 輸出片段（≤ 384 bytes；UTF-8 字元可能被切開）。 |
+| `i` | Info, e.g. `fallback` when the helper did the `led`/`vibro` command itself. / 附加資訊，例如 `led`／`vibro` 由輔助 App 自行處理時為 `fallback`。 |
+| `e` | End: `ok`, `timeout`, `timeout shell stuck`, `error <message>`. / 結束：`ok`、`timeout`、`timeout shell stuck`、`error <訊息>`。 |
+| `v` | Answer to `ver`. / `ver` 的回覆。 |
+
+- Output is what the shell prints between the echoed line and the next prompt, with CR removed.
+  / 輸出是 shell 在回顯指令與下一個提示字元之間印出的內容，已移除 CR。
+- On timeout the helper sends Ctrl-C and waits up to 3 s for the prompt; if it does not come back, the shell
+  is marked broken (`timeout shell stuck`) and the web app restarts the helper.
+  / 逾時時送出 Ctrl-C，最多等 3 秒回到提示字元；沒回來就把 shell 標記為損壞（`timeout shell stuck`），網頁會重啟輔助 App。
+- `start_rpc_session` is refused (`error`).
+  / `start_rpc_session` 會被拒絕（`error`）。
+- `led` and `vibro` are refused by the shell while an app is open, which includes the helper. The helper then
+  sets the LED (`led r|g|b|bl 0-255`) or the vibration motor (`vibro 0|1`) itself through the notification
+  service and adds `i` `fallback`.
+  / 有 App 開著時（包括輔助 App 自己），shell 會拒絕 `led` 與 `vibro`。這時輔助 App 透過通知服務自行設定 LED
+  （`led r|g|b|bl 0-255`）或震動馬達（`vibro 0|1`），並加上 `i` `fallback`。
+

@@ -88,6 +88,12 @@ in a browser: mirror, buttons, file list, CLI console, reboot with automatic rec
 commands, sets the LED and vibrates through the helper. / 在 USB 橋接程式的「輔助模式」（關閉原生 CLI）下，
 網頁能透過輔助 App 執行 CLI、設 LED、震動。
 
+**Status / 狀態:** done; verified on a Flipper Zero with firmware 1.5.1 over USB in helper mode
+(`web/test/helper_live.mjs`, plus the browser UI: CLI console, LED and vibration, install/update of the FAP).
+Results are in [ARCHITECTURE.md](ARCHITECTURE.md) §3.5.
+/ 已完成；在韌體 1.5.1 的 Flipper Zero 上以 USB 輔助模式驗證（`web/test/helper_live.mjs`，並在瀏覽器確認
+CLI 主控台、LED 與震動、FAP 安裝／更新）。結果見 [ARCHITECTURE.md](ARCHITECTURE.md) §3.5。
+
 ## Phase 3 — Firmware MVP / 韌體最小可行版
 
 - PlatformIO project, custom partition table (§6 of the architecture).
