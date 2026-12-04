@@ -54,6 +54,11 @@ Build the whole web app against the desktop bridge first: fast iteration, no fla
 **Done when / 完成條件:** the browser mirrors the screen, sends buttons and runs CLI commands through USB,
 with no feature logic in the bridge. / 瀏覽器能透過 USB 鏡像畫面、送按鍵、執行 CLI 指令，且橋接程式內沒有功能邏輯。
 
+**Status / 狀態:** done; verified on a Flipper Zero with firmware 1.5.1 (`web/test/live_smoke.mjs`, plus manual checks
+in a browser: mirror, buttons, file list, CLI console, reboot with automatic reconnect, takeover).
+/ 已完成；在韌體 1.5.1 的 Flipper Zero 上驗證（`web/test/live_smoke.mjs`，並在瀏覽器手動確認：鏡像、按鍵、
+檔案列表、CLI 主控台、重開機後自動重連、接手）。
+
 ## Phase 2 — Helper FAP / 輔助 App
 
 - Minimal FAP without a view port, started by RPC app start with arguments.
