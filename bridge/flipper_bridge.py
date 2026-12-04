@@ -5,7 +5,10 @@ Serves the web app and forwards raw RPC bytes between one browser (WebSocket /ws
 connected by USB. Feature logic lives in the web app; this program only moves bytes, reports status and
 runs native CLI lines on request (see docs/PROTOCOL.md).
 
-  python3 bridge/flipper_bridge.py [--http-port 8080] [--bind 127.0.0.1] [--port /dev/...]
+  python3 bridge/flipper_bridge.py [--http-port 8080] [--bind 127.0.0.1] [--port /dev/...] [--cli helper]
+
+--cli helper turns native CLI passthrough off and tells the web app to use the helper FAP instead,
+like the Wi-Fi board does. Use it to test the helper path over USB.
 """
 import argparse
 import json
@@ -34,7 +37,8 @@ def log(*args):
 class Hub:
     """Connects the serial link with the single active WebSocket client."""
 
-    def __init__(self, port, rpc_log=None):
+    def __init__(self, port, rpc_log=None, cli_mode='native'):
+        self.cli_mode = cli_mode
         self.lock = threading.Lock()
         self.active = None
         self.rpc_log = rpc_log
@@ -71,7 +75,7 @@ class Hub:
         with self.lock:
             old, self.active = self.active, ws
         ws.send_json({'type': 'hello', 'backend': 'usb-bridge', 'version': VERSION, 'protobuf': PROTOBUF,
-                      'caps': {'cli': 'native', 'auth': 'none', 'ota': False}})
+                      'caps': {'cli': self.cli_mode, 'auth': 'none', 'ota': False}})
         if old:
             try:
                 old.send_json(dict(type='status', flipper=True, rpc=False, reason='taken over'))
@@ -99,7 +103,9 @@ class Hub:
             ws.send_json({'type': 'error', 'error': 'bad json'})
             return
         kind, mid = msg.get('type'), msg.get('id')
-        if kind == 'cli':
+        if kind == 'cli' and self.cli_mode != 'native':
+            ws.send_json({'type': 'error', 'id': mid, 'error': 'native cli disabled'})
+        elif kind == 'cli':
             threading.Thread(target=self._cli, args=(ws, msg), daemon=True).start()
         elif mid is not None:
             ws.send_json({'type': 'error', 'id': mid, 'error': 'unknown type'})
@@ -201,15 +207,18 @@ def main():
     ap.add_argument('--bind', default='127.0.0.1', help='address to listen on (default 127.0.0.1)')
     ap.add_argument('--port', help='serial device (default: auto-detect the Flipper)')
     ap.add_argument('--web', default=WEB_DIR, help='directory with the web app')
+    ap.add_argument('--cli', choices=('native', 'helper', 'none'), default='native',
+                    help='CLI path offered to the web app: native passthrough (default), '
+                         'helper FAP only ("helper mode", as on the Wi-Fi board), or none')
     ap.add_argument('--rpc-log', help='append every forwarded RPC message as JSON lines (debugging)')
     args = ap.parse_args()
 
     rpc_log = open(args.rpc_log, 'a') if args.rpc_log else None
-    hub = Hub(args.port, rpc_log)
+    hub = Hub(args.port, rpc_log, args.cli)
     hub.link.start()
     server = ThreadingHTTPServer((args.bind, args.http_port), make_handler(hub, args.web))
     server.daemon_threads = True
-    log('serving http://%s:%d/' % (args.bind, args.http_port))
+    log('serving http://%s:%d/ (cli: %s)' % (args.bind, args.http_port, args.cli))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
