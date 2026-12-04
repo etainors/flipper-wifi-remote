@@ -35,3 +35,15 @@ test('large requests go in slices within the reported free space', async () => {
   assert.ok(c.sent.every((n) => n <= 4096));
   assert.ok(c.asked >= 4, `asked ${c.asked} times`);
 });
+
+test('pushed desktop status becomes a lock event', async () => {
+  const { frameMain } = await import('../js/proto.js');
+  const rpc = new RpcClient(new FakeConn({}, [0]));
+  const seen = [];
+  rpc.addEventListener('lock', (e) => seen.push(e.detail));
+  rpc.addEventListener('message', () => seen.push('message'));
+  // command id 0: unsolicited. locked=false is the proto3 default, so that message has an empty body.
+  rpc._onBytes(frameMain({ desktopStatus: { locked: true } }));
+  rpc._onBytes(frameMain({ desktopStatus: { locked: false } }));
+  assert.deepEqual(seen, [true, false]);
+});

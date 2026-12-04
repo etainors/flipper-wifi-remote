@@ -65,6 +65,9 @@ export const SCHEMA = {
     guiSendInputEventRequest: [23, 'InputEvent'],
     desktopIsLockedRequest: [66, 'Empty'],
     desktopUnlockRequest: [67, 'Empty'],
+    desktopStatusSubscribeRequest: [68, 'Empty'],
+    desktopStatusUnsubscribeRequest: [69, 'Empty'],
+    desktopStatus: [70, 'DesktopStatus'],
   },
   Empty: {},
   Ping: { data: [1, 'bytes'] },
@@ -87,6 +90,7 @@ export const SCHEMA = {
   AppStateResponse: { state: [1, 'enum'] },
   ScreenFrame: { data: [1, 'bytes'], orientation: [2, 'enum'] },
   InputEvent: { key: [1, 'enum'], type: [2, 'enum'] },
+  DesktopStatus: { locked: [1, 'bool'] },
 };
 
 // The content field names of Main (everything except the three header fields).

@@ -71,6 +71,7 @@ rpc.addEventListener('session', async () => {
   } catch (err) {
     message(`screen stream: ${err.message}`);
   }
+  watchLock();
   if (!deviceName) loadDevice();
   if (!filesLoaded) listDir($('f-path').value);
   if (rpc.cliMode === 'helper' && !helperChecked) checkHelper();
@@ -91,6 +92,7 @@ function keyDown(key) {
   if (held[key]) return;
   $('screen').classList.remove('bl-off');  // any key lights the Flipper's backlight
   if (neon) keyGate = stopNeon(true);
+  if (locked && $('auto-unlock').checked) keyGate = keyGate.then(() => unlock(true));
   send(key, 'press');
   const h = { long: false };
   h.timer = setTimeout(() => { h.long = true; send(key, 'long'); }, LONG_MS);
@@ -132,6 +134,56 @@ addEventListener('keyup', (e) => {
   keyUp(key);
 });
 addEventListener('blur', () => Object.keys(held).forEach(keyUp));
+
+// --------------------------------------------------------- keypad lock ----
+// The Flipper pushes its lock state after a desktop status subscription (protobuf 0.25+); firmware without
+// it is polled instead. Unlocking uses RPC desktop unlock, or Back x3 where that is missing.
+let locked = null;  // true / false, null while unknown
+let lockPoll = null;
+const AUTO_UNLOCK = 'fwr-auto-unlock';
+
+function showLock(v) {
+  locked = v;
+  const p = $('pill-lock');
+  p.hidden = v === null;
+  p.textContent = v ? 'locked' : 'unlocked';
+  pill('pill-lock', !v);
+  $('unlock').hidden = v !== true;
+}
+
+async function watchLock() {
+  clearInterval(lockPoll);
+  lockPoll = null;
+  try {
+    await rpc.desktopSubscribe();
+  } catch {
+    lockPoll = setInterval(() => rpc.desktopLocked().then(showLock).catch(() => {}), 3000);
+  }
+  try { showLock(await rpc.desktopLocked()); } catch { showLock(null); }
+}
+
+/** Unlock the keypad. quiet: part of a key press (auto unlock), errors go to the key's message. */
+async function unlock(quiet = false) {
+  if (!quiet) message('unlocking…');
+  try {
+    try {
+      await rpc.desktopUnlock();
+    } catch {
+      await rpc.unlockWithBack();
+    }
+    if (lockPoll) showLock(await rpc.desktopLocked());
+    else await sleep(150);  // the pushed state follows within about 100 ms; let the lock screen close
+    if (!quiet) message('');
+  } catch (err) {
+    message(`unlock: ${err.message}`);
+  }
+}
+
+rpc.addEventListener('lock', (e) => showLock(e.detail));
+rpc.addEventListener('down', () => { clearInterval(lockPoll); lockPoll = null; showLock(null); });
+$('unlock').addEventListener('click', () => unlock());
+$('auto-unlock').checked = localStorage.getItem(AUTO_UNLOCK) === '1';
+$('auto-unlock').addEventListener('change', (e) => localStorage.setItem(AUTO_UNLOCK, e.target.checked ? '1' : '0'));
 
 $('png').addEventListener('click', async () => {
   if (!screen.frame) return;

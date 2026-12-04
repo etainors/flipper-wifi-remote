@@ -12,6 +12,8 @@
   <span class="pill" id="pill-backend">backend</span>
   <span class="pill" id="pill-flipper">flipper</span>
   <span class="pill" id="pill-rpc">rpc</span>
+  <span class="pill" id="pill-lock" hidden title="Keypad lock of the Flipper desktop">unlocked</span>
+  <button id="unlock" type="button" hidden title="Unlock the Flipper's keypad">Unlock</button>
   <span id="msg"></span>
   <button id="takeover" type="button" hidden>Take control</button>
   <span id="account">
@@ -38,7 +40,8 @@
 </div>
 </div>
 <p id="keys"><span class="kbd">Keys: arrows, Enter/Space = OK, Backspace/Esc = Back.</span>
-  Hold 0.5 s = long press. <button id="png" type="button">Save PNG</button></p>
+  Hold 0.5 s = long press. <button id="png" type="button">Save PNG</button>
+  <label class="opt" title="When the Flipper is keypad-locked, unlock it before sending a key"><input type="checkbox" id="auto-unlock"> Unlock before keys</label></p>
 
 <nav id="tabs">
   <button data-tab="files" class="on">Files</button>

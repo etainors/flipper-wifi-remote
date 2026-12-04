@@ -137,7 +137,8 @@ const TX_SLICE = 4096;   // flow-controlled slice size, see _transmit
  * Flipper RPC client on top of a Connection.
  * All operations go through one queue so that requests are never interleaved.
  * Events: 'session' (a new RPC session is ready), 'down' (no RPC session),
- *         'frame' (detail: Uint8Array(1024)), 'message' (detail: unsolicited Main).
+ *         'frame' (detail: Uint8Array(1024)), 'lock' (detail: true|false, pushed after desktopSubscribe()),
+ *         'message' (detail: any other unsolicited Main).
  */
 export class RpcClient extends EventTarget {
   constructor(conn, { timeout = 5000 } = {}) {
@@ -203,6 +204,7 @@ export class RpcClient extends EventTarget {
       return;
     }
     if (m.guiScreenFrame) this.emit('frame', m.guiScreenFrame.data);
+    else if (m.desktopStatus) this.emit('lock', m.desktopStatus.locked);
     else this.emit('message', m);
   }
 
@@ -360,6 +362,18 @@ export class RpcClient extends EventTarget {
   }
 
   desktopUnlock() { return this.call({ desktopUnlockRequest: {} }); }
+
+  /** Ask the Flipper to push the desktop lock state ('lock' events) whenever it changes. */
+  desktopSubscribe() { return this.call({ desktopStatusSubscribeRequest: {} }); }
+  desktopUnsubscribe() { return this.call({ desktopStatusUnsubscribeRequest: {} }); }
+
+  /** Unlock the way a person does: Back three times (the lock screen counts presses within about a second). */
+  async unlockWithBack(gapMs = 120) {
+    for (let i = 0; i < 3; i++) {
+      await this.press('back');
+      await new Promise((r) => setTimeout(r, gapMs));
+    }
+  }
 
   // ------------------------------------------------------------ storage --
   /** Delete a file or an empty folder (recursive: also a folder with content). */
