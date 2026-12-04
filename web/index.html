@@ -84,6 +84,16 @@
     <button id="d-reboot" class="danger">Reboot</button>
   </div>
   <h3>LED and vibration</h3>
+  <div class="row" id="swatches">
+    <button class="sw" style="background:#f00" data-c="255,0,0" title="Red"></button>
+    <button class="sw" style="background:#0f0" data-c="0,255,0" title="Green"></button>
+    <button class="sw" style="background:#00f" data-c="0,0,255" title="Blue"></button>
+    <button class="sw" style="background:#ff0" data-c="255,255,0" title="Yellow"></button>
+    <button class="sw" style="background:#0ff" data-c="0,255,255" title="Cyan"></button>
+    <button class="sw" style="background:#f0f" data-c="255,0,255" title="Magenta"></button>
+    <button class="sw" style="background:#ff8200" data-c="255,60,0" title="Orange"></button>
+    <button class="sw" style="background:#fff" data-c="255,255,255" title="White"></button>
+  </div>
   <div class="row">
     <input id="led-color" type="color" value="#00ff00" title="LED color">
     <button id="led-set">Set LED</button>
@@ -92,6 +102,17 @@
     <button id="vibro">Vibrate</button>
     <span id="led-status"></span>
   </div>
+  <h3>Dolphin mood</h3>
+  <div class="row">
+    <input id="bh" type="range" min="0" max="14" value="0" disabled title="0 = happiest, 14 = saddest">
+    <span id="bh-value">—</span>
+    <button id="bh-read">Read</button>
+    <button id="bh-zero" disabled>Make happy</button>
+    <button id="bh-apply" disabled>Apply and reboot</button>
+    <span id="bh-status"></span>
+  </div>
+  <p class="hint">Sadness 0–14 (0 = happiest). The dolphin reads its state only at boot, so applying rewrites
+    <code>/int/.dolphin.state</code> and reboots the Flipper. The old file is kept in <code>/ext/fwr_backups/</code>.</p>
   <h3>Remote Helper app</h3>
   <div class="row">
     <span id="h-status">not checked</span>

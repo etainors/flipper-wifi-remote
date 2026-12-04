@@ -6,6 +6,7 @@ import { Screen } from './screen.js';
 import { HELPER_PATH } from './helper.js';
 import { getToken, logout } from './session.js';
 import { neonColor } from './neon.js';
+import { BUTTHURT_MAX, DOLPHIN_PATH, moodText, parseDolphin, withButthurt } from './dolphin.js';
 
 const $ = (id) => document.getElementById(id);
 const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -40,6 +41,7 @@ conn.addEventListener('hello', (e) => {
   $('cli-hint-native').hidden = mode !== 'native';
   $('cli-hint-helper').hidden = mode !== 'helper';
   for (const id of ['led-set', 'led-off', 'neon', 'vibro']) $(id).disabled = mode === 'none';
+  document.querySelectorAll('.sw').forEach((b) => { b.disabled = mode === 'none'; });
 });
 // The backend wants a login (Wi-Fi board): no token, an expired one, or we were logged out.
 conn.addEventListener('authfail', (e) => {
@@ -72,6 +74,7 @@ rpc.addEventListener('session', async () => {
   if (!deviceName) loadDevice();
   if (!filesLoaded) listDir($('f-path').value);
   if (rpc.cliMode === 'helper' && !helperChecked) checkHelper();
+  if (bhPending !== null) checkDolphin();
 });
 
 // ------------------------------------------------------------ buttons ----
@@ -307,6 +310,14 @@ async function runCli(line, timeoutSec) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function ledStatus(text) { $('led-status').textContent = text; }
 
+/** Mirror the LED color on the device picture's LED dot. */
+function setDot(r, g, b) {
+  const dot = $('dot');
+  const c = `rgb(${r},${g},${b})`;
+  dot.style.background = r || g || b ? c : '';
+  dot.style.boxShadow = r || g || b ? `0 0 10px 3px ${c}` : '';
+}
+
 async function setLed(r, g, b) {
   ledStatus('…');
   try {
@@ -314,6 +325,7 @@ async function setLed(r, g, b) {
       const out = await runCli(`led ${ch} ${v}`);
       if (out.trim()) throw new Error(out.trim());
     }
+    setDot(r, g, b);
     ledStatus(r || g || b ? `LED ${r},${g},${b}` : 'LED off');
   } catch (err) {
     ledStatus(`LED: ${err.message}`);
@@ -336,6 +348,7 @@ async function neonLoop(n) {
         const out = await runCli(`led ${'rgb'[k]} ${c[k]}`);
         if (out.trim()) throw new Error(out.trim());
         cur[k] = c[k];
+        if (cur.every((v) => v >= 0)) setDot(...cur);
         n.updates++;
         sent = true;
       }
@@ -376,6 +389,10 @@ $('led-set').addEventListener('click', async () => {
   const hex = $('led-color').value;
   setLed(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
 });
+document.querySelectorAll('.sw').forEach((b) => b.addEventListener('click', async () => {
+  await stopNeon();
+  setLed(...b.dataset.c.split(',').map(Number));
+}));
 $('led-off').addEventListener('click', async () => {
   if (neon) await stopNeon();
   else setLed(0, 0, 0);
@@ -391,6 +408,68 @@ $('vibro').addEventListener('click', async () => {
     ledStatus(`vibro: ${err.message}`);
   }
 });
+
+// ------------------------------------------------------ dolphin mood ----
+// The dolphin service reads /int/.dolphin.state only at boot: applying a new value rewrites the file
+// (the old one goes to the SD card first) and reboots; the value is read back once the Flipper is back.
+const BACKUP_DIR = '/ext/fwr_backups';
+let bhPending = null;  // value written before the reboot, checked when the session comes back
+function bhStatus(text) { $('bh-status').textContent = text; }
+function bhShow() { $('bh-value').textContent = moodText(Number($('bh').value)); }
+function bhEnable(on) { for (const id of ['bh', 'bh-zero', 'bh-apply']) $(id).disabled = !on; }
+
+async function readDolphin() {
+  bhStatus('reading…');
+  try {
+    const d = parseDolphin(await rpc.read(DOLPHIN_PATH));
+    $('bh').value = d.butthurt;
+    bhShow();
+    bhEnable(true);
+    bhStatus(`XP ${d.xp}`);
+    return d;
+  } catch (err) {
+    bhStatus(`read failed: ${err.message}`);
+    throw err;
+  }
+}
+
+async function applyDolphin(value) {
+  if (!confirm(`Set the dolphin's sadness to ${value} and reboot the Flipper?`)) return;
+  bhEnable(false);
+  try {
+    await stopNeon();
+    bhStatus('writing…');
+    const old = await rpc.read(DOLPHIN_PATH);
+    parseDolphin(old);
+    await rpc.mkdir(BACKUP_DIR).catch(() => {});
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    await rpc.write(`${BACKUP_DIR}/dolphin.state.${stamp}`, old);
+    await rpc.write(DOLPHIN_PATH, withButthurt(old, value));
+    bhPending = value;
+    await rpc.reboot();
+    bhStatus('rebooting…');
+    message('rebooting…');
+  } catch (err) {
+    bhPending = null;
+    bhEnable(true);
+    bhStatus(`failed: ${err.message}`);
+  }
+}
+
+async function checkDolphin() {
+  const want = bhPending;
+  bhPending = null;
+  try {
+    const d = await readDolphin();
+    bhStatus(d.butthurt === want ? `applied, XP ${d.xp}` : `after the reboot the sadness is ${d.butthurt}, not ${want}`);
+  } catch { /* readDolphin shows the error */ }
+}
+
+$('bh').max = BUTTHURT_MAX;
+$('bh').addEventListener('input', bhShow);
+$('bh-read').addEventListener('click', () => readDolphin().catch(() => {}));
+$('bh-zero').addEventListener('click', () => { $('bh').value = 0; bhShow(); applyDolphin(0); });
+$('bh-apply').addEventListener('click', () => applyDolphin(Number($('bh').value)));
 
 // ------------------------------------------------------- helper app ----
 let helperChecked = false;
