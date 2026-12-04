@@ -1,0 +1,9 @@
+# flipper-wifi-remote flash layout (4 MB), see docs/ARCHITECTURE.md section 6.
+# Bootloader at 0x1000 and the partition table at 0x8000 share the first 64 KB with nvs and otadata.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xe000,   0x2000
+web_a,    app,  ota_0,   0x10000,  0x110000
+web_b,    app,  ota_1,   0x120000, 0x110000
+other,    app,  ota_2,   0x230000, 0x180000
+assets,   data, spiffs,  0x3b0000, 0x50000
