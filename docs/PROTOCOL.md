@@ -185,31 +185,50 @@ app restarts it after every `"rpc": true`. Pending requests from the old session
 後端隨時可能重開 RPC 工作階段（例如執行 `cli`，或 Flipper 重開機後），會先回報 `"rpc": false` 再回報 `"rpc": true`。
 新的工作階段沒有畫面串流，所以網頁每次收到 `"rpc": true` 都要重新啟動串流。舊工作階段尚未完成的請求會遺失，必須視為失敗。
 
-Only one controller is active at a time. When a new WebSocket connects, the backend sends the old one
+Only one controller is active at a time. When a new WebSocket connects (on the Wi-Fi board: when it logs in), the backend sends the old one
 `{"type":"status","flipper":true,"rpc":false,"reason":"taken over"}` and closes it, then resets the RPC session
 for the new one (reason `"reset"`). A client that receives `"taken over"` must **not** reconnect automatically
 (two clients would keep replacing each other); it reconnects only when the user asks.
 
-同時只允許一個控制者。新的 WebSocket 連上時，後端會對舊的送出 `"reason":"taken over"` 的 `status` 並關閉它，
+同時只允許一個控制者。新的 WebSocket 連上（Wi-Fi 板則是登入成功）時，後端會對舊的送出 `"reason":"taken over"` 的 `status` 並關閉它，
 再替新的連線重設 RPC 工作階段（reason 為 `"reset"`）。收到 `"taken over"` 的用戶端**不可**自動重新連線
 （否則兩個用戶端會互相搶走連線），只在使用者要求時才重連。
 
 #### `auth` (web → backend) / `auth`（網頁 → 後端）
 
-Only when `caps.auth` is `"password"` (Wi-Fi board, Phase 4).
+Only when `caps.auth` is `"password"` (Wi-Fi board). The web app normally gets a token from
+`POST /api/login` (§2.4) and sends it here; sending the password directly also works and returns a new token.
 
-只在 `caps.auth` 為 `"password"` 時使用（Wi-Fi 板，第 4 階段）。
+只在 `caps.auth` 為 `"password"` 時使用（Wi-Fi 板）。網頁通常先用 `POST /api/login`（§2.4）取得 token
+再送到這裡；直接送密碼也可以，會回傳新的 token。
 
 ```json
+{ "type": "auth", "id": 1, "token": "0123…(32 hex)" }
 { "type": "auth", "id": 1, "password": "..." }
 { "type": "auth", "id": 1, "ok": true, "token": "..." }
-{ "type": "auth", "id": 1, "ok": false, "error": "bad password" }
+{ "type": "auth", "id": 1, "ok": false, "error": "bad token" }
+{ "type": "auth", "id": 1, "ok": false, "error": "too many attempts", "retry": 4 }
 ```
 
-The token can be reused for `/ws?token=...` and for HTTP uploads (`Authorization: Bearer <token>`).
-Details are fixed in Phase 4.
+- Until `auth` succeeds the backend sends only `hello` and answers, drops binary messages, and answers any
+  other request with `error` `"auth required"`. A socket that has not logged in after 15 s is closed.
+- On success the client becomes the controller (taking over any other, see `status`) and receives `status`.
+- On failure the web app opens the login page. It does not retry with the same token.
+- `POST /api/logout` with the controller's token sends it `status` with reason `"logged out"` and closes it;
+  like `"taken over"`, the client must not reconnect on its own.
+- Tokens are 32 hex characters, kept in RAM only (a reboot logs everyone out), at most 4 at a time (the
+  least recently used is dropped), and expire after 12 h without use. Changing the admin password drops all.
 
-token 可用於 `/ws?token=...` 與 HTTP 上傳（`Authorization: Bearer <token>`）。細節在第 4 階段定案。
+---
+
+- `auth` 成功前，後端只送 `hello` 與回覆，丟棄二進位訊息，其他請求一律回 `error` `"auth required"`。
+  15 秒內沒有登入的連線會被關閉。
+- 成功後該用戶端成為控制者（會接手其他控制者，見 `status`），並收到 `status`。
+- 失敗時網頁會開啟登入頁，不會用同一個 token 重試。
+- 用控制者的 token 呼叫 `POST /api/logout` 時，後端會送出 reason 為 `"logged out"` 的 `status` 並關閉連線；
+  和 `"taken over"` 一樣，用戶端不可自動重連。
+- token 為 32 個十六進位字元，只存在 RAM（重開機後全部登出），最多同時 4 個（最久沒用的會被擠掉），
+  12 小時沒使用就失效。變更管理密碼會讓所有 token 失效。
 
 #### `cli` (web → backend → web) / `cli`（網頁 → 後端 → 網頁）
 
@@ -279,6 +298,36 @@ the result:
 - When the controlling WebSocket closes, the backend restarts the RPC session so that the next controller
   starts clean (no screen stream left running).
   / 控制中的 WebSocket 關閉時，後端重開 RPC 工作階段，讓下一個控制者從乾淨狀態開始（不留下執行中的畫面串流）。
+- Exception (Wi-Fi board, setup mode, no controller): to show the setup access point's name and password,
+  the firmware builds `gui_start_virtual_display_request` (XBM frame, `send_input` true) and a lone
+  `gui_send_input_event_request` Release to keep the backlight on, and recognises the Flipper's input events.
+  Any key closes the screen by restarting the RPC session.
+  / 例外（Wi-Fi 板設定模式、沒有控制者時）：為了在 Flipper 螢幕顯示設定熱點的名稱與密碼，韌體會自組
+  `gui_start_virtual_display_request`（XBM 畫面、`send_input` 為 true），並送出單獨的
+  `gui_send_input_event_request` Release 讓背光保持亮著，也會辨識 Flipper 送回的按鍵事件。
+  按任何鍵就重開 RPC 工作階段來關閉畫面。
+
+### 2.4 HTTP API (Wi-Fi board) / HTTP API（Wi-Fi 板）
+
+Requests with a body use `application/x-www-form-urlencoded`; answers are JSON with `ok` and, on failure,
+`error`. "Login" means `Authorization: Bearer <token>`.
+
+有內容的請求使用 `application/x-www-form-urlencoded`；回覆是 JSON，含 `ok`，失敗時另有 `error`。
+「需登入」指帶 `Authorization: Bearer <token>`。
+
+| Request / 請求 | Access / 權限 | Purpose / 用途 |
+|---|---|---|
+| `GET /api/state` | open / 公開 | `version`, `mode` (`"setup"`/`"normal"`), `configured`, `has_admin`, `hostname`, `port`, `logged_in`; `ssid` only when logged in or before an admin password exists. / 狀態；`ssid` 只在登入後或尚未設管理密碼時提供。 |
+| `POST /api/login` `password` | open, throttled / 公開、有節流 | `{ok, token}`. Wrong password: 401, and further attempts are blocked for 1, 2, 4 … 60 s (429 with `retry`). / 密碼錯誤回 401，之後依序封鎖 1、2、4…60 秒（429，附 `retry`）。 |
+| `POST /api/logout` | token | Drops the token and closes its WebSocket. / 讓 token 失效並關閉其 WebSocket。 |
+| `GET /api/scan[?refresh=1]` | open in setup mode, else login / 設定模式公開，否則需登入 | `{state: "scanning"}` or `{state: "done", networks: [{ssid, rssi, secure}]}`; poll until done. / 輪詢直到完成。 |
+| `POST /api/setup` `ssid`, `wifi_password`, `admin_password`, `hostname`, `port`, `current_password` | first setup: open; later: login or `current_password` / 首次設定公開；之後需登入或 `current_password` | Saves and reboots. Empty `wifi_password` with the saved `ssid` keeps the saved one; empty `admin_password` keeps the current one (required the first time, 8–64 characters). / 儲存並重開機。`ssid` 不變且 `wifi_password` 空白時沿用；`admin_password` 空白則沿用（首次必填，8–64 字元）。 |
+| `POST /api/factory-reset` | login / 需登入 | Erases all settings and reboots into setup mode. / 清除所有設定並重開進設定模式。 |
+| `GET /api/info` | login / 需登入 | Link statistics (measurements). / 連線統計（量測用）。 |
+| `POST /api/baud?value=` | login / 需登入 | Change the Expansion baud rate (measurements). / 變更 Expansion 速率（量測用）。 |
+
+Static files (the web app, `login.html`, `setup.html`) are open, so that the login page can load.
+/ 靜態檔案（網頁、`login.html`、`setup.html`）公開，登入頁才能載入。
 
 ## 3. Helper FAP protocol / 輔助 App 協定
 

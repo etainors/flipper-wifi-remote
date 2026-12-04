@@ -97,7 +97,7 @@ CLI 主控台、LED 與震動、FAP 安裝／更新）。結果見 [ARCHITECTURE
 ## Phase 3 — Firmware MVP / 韌體最小可行版
 
 - PlatformIO project, custom partition table (§6 of the architecture).
-- Wi-Fi station with credentials from a local, git-ignored secrets file (provisioning comes later).
+- Wi-Fi station with credentials from a local, git-ignored secrets file (replaced by the setup page in Phase 4).
 - Expansion protocol client: handshake, baud negotiation, heartbeats, Status acknowledgements, reconnect.
 - HTTP static files + WebSocket passthrough with the same `hello`/`status` as the bridge.
 - Measurements: highest stable baud rate, RPC throughput, screen frames per second, power draw, whether
@@ -106,13 +106,17 @@ CLI 主控台、LED 與震動、FAP 安裝／更新）。結果見 [ARCHITECTURE
 ---
 
 - PlatformIO 專案與自訂分割表（架構文件 §6）。
-- Wi-Fi station，帳密來自本機、已被 git 忽略的 secrets 檔（設定流程之後再做）。
+- Wi-Fi station，帳密來自本機、已被 git 忽略的 secrets 檔（第 4 階段已改為設定頁）。
 - Expansion 協定用戶端：握手、速率協商、heartbeat、Status 回應、重新連線。
 - HTTP 靜態檔案＋WebSocket 轉送，`hello`／`status` 與橋接程式相同。
 - 量測：最高穩定速率、RPC 吞吐量、每秒畫面數、耗電、停在主畫面時 GPIO 是否持續供電。
 
 **Done when / 完成條件:** the unchanged web app works over Wi-Fi with no USB connected to either device.
 / 不改網頁，就能在兩台裝置都不接 USB 的情況下透過 Wi-Fi 使用。
+
+**Status / 狀態:** firmware works (a phone controls the Flipper over Wi-Fi). Pending: the measurements above
+and the test with no USB on either device. / 韌體可用（手機可透過 Wi-Fi 遙控 Flipper）。待完成：上述量測，
+以及兩台裝置都不接 USB 的測試。
 
 ## Phase 4 — Setup and security / 設定與安全
 
@@ -128,6 +132,15 @@ CLI 主控台、LED 與震動、FAP 安裝／更新）。結果見 [ARCHITECTURE
 
 **Done when / 完成條件:** a freshly flashed board can be set up from a phone, and nothing works without
 logging in. / 新燒錄的板子可以用手機完成設定，未登入時無法操作任何功能。
+
+**Status / 狀態:** implemented (setup access point with its password on the Flipper's screen, NVS
+settings, login, phone layout). Verified on real devices: first setup of a board with erased NVS from a phone,
+login page before the remote, network scan. Still to verify: joining a second network (needs the home
+network), takeover and logout on the board.
+
+實作完成（設定熱點、密碼顯示在 Flipper 螢幕、NVS 設定、登入、手機版面）。已在實機驗證：清除 NVS 的板子
+用手機完成首次設定、進遙控頁前先要求登入、網路掃描。待驗證：改連另一個網路（需要家用網路）、在板子上
+接手與登出。
 
 ## Phase 5 — Updates over Wi-Fi / 透過 Wi-Fi 更新
 

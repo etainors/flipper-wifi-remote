@@ -118,6 +118,38 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 | OTA | Firmware A/B update and web asset upload (§6). / 韌體 A/B 更新與網頁資源上傳（§6）。 |
 | Boot switch / 開機切換 | Optional switch to another firmware slot (§8). / 可選：切換到另一個韌體槽（§8）。 |
 
+#### Setup and login / 設定與登入
+
+- Settings live in NVS (namespace `fwr`): network name and password, admin password hash (PBKDF2-SHA256,
+  random salt), hostname (default `flipper`), HTTP port (default 80). Nothing is compiled in.
+- At boot the board tries the saved network for 20 s. Without settings, or if that fails, it starts **setup
+  mode**: a WPA2 access point `FLIPPER-SETUP-XXXX` with a random 8-character password that is new on every
+  boot, a captive DNS, and the setup page on port 80. The name and password are shown on the **Flipper's
+  screen** (RPC virtual display), so only someone holding the Flipper can join. Any Flipper key closes that
+  screen (a short press on the board's BOOT button shows it again); it also closes when a phone joins or after
+  5 minutes.
+- In setup mode the board keeps retrying the saved network (every 60 s, only while nobody is on the access
+  point) and reboots into normal mode once it works. In normal mode, 3 minutes offline cause a reboot, which
+  leads to setup mode if the network stays down.
+- The setup page scans for networks and sets the network, Wi-Fi password, admin password, hostname and port.
+  Once an admin password exists, changing settings needs a login or the current admin password, even in
+  setup mode.
+- Holding BOOT for 5 s erases all settings (forgotten password).
+
+---
+
+- 設定存在 NVS（命名空間 `fwr`）：網路名稱與密碼、管理密碼雜湊（PBKDF2-SHA256、隨機 salt）、主機名稱
+  （預設 `flipper`）、HTTP 埠（預設 80）。韌體內不編譯任何帳密。
+- 開機時先試已存的網路 20 秒。沒有設定或連不上時進入**設定模式**：WPA2 熱點 `FLIPPER-SETUP-XXXX`，
+  密碼為每次開機隨機產生的 8 個字元，加上 captive DNS 與 80 埠的設定頁。熱點名稱與密碼顯示在
+  **Flipper 螢幕**上（RPC 虛擬螢幕），只有拿著 Flipper 的人才能連上。按 Flipper 任一鍵即關閉該畫面
+  （短按板子的 BOOT 鈕可再顯示）；有手機連上熱點或滿 5 分鐘也會自動關閉。
+- 設定模式中會持續重試已存的網路（每 60 秒，且只在沒有人連著熱點時），連上後重開進一般模式。
+  一般模式下離線 3 分鐘會重開機；若網路仍不通就進入設定模式。
+- 設定頁可掃描網路，設定網路、Wi-Fi 密碼、管理密碼、主機名稱與埠。設過管理密碼後，即使在設定模式，
+  變更設定也需要登入或輸入目前的管理密碼。
+- 按住 BOOT 5 秒會清除所有設定（忘記密碼時使用）。
+
 ### 3.4 Desktop bridge (`bridge/`) / 桌面橋接程式
 
 - Python, standard library plus `pyserial` (or raw POSIX serial).
@@ -306,12 +338,16 @@ Generic RPC plus generic CLI means **full control of the Flipper**, including de
 
 通用 RPC 加通用 CLI 等於**完全控制 Flipper**，包括刪除檔案。
 
-- Password required on the Wi-Fi board; no default password — set during first setup.
-  / Wi-Fi 板必須設定密碼；沒有預設密碼，在初次設定時設定。
-- The WebSocket only opens after login (session token); one active controller at a time.
-  / 登入（session token）後才開啟 WebSocket；同時只允許一個控制者。
-- The setup access point is protected by a password and only appears when no saved network works.
-  / 設定用熱點有密碼保護，只在沒有可用的已存網路時出現。
+- Password required on the Wi-Fi board; no default password — set during first setup. Stored as a salted
+  PBKDF2-SHA256 hash; wrong guesses are throttled (1 s doubling to 60 s).
+  / Wi-Fi 板必須設定密碼；沒有預設密碼，在初次設定時設定。以加 salt 的 PBKDF2-SHA256 雜湊儲存；
+  猜錯會被節流（1 秒起倍增，最多 60 秒）。
+- The WebSocket only forwards anything after login (session token); one active controller at a time.
+  Protected HTTP endpoints need the same token ([PROTOCOL.md](PROTOCOL.md) §2.4).
+  / 登入（session token）後 WebSocket 才會轉送任何資料；同時只允許一個控制者。受保護的 HTTP 端點需要同一個 token。
+- The setup access point is protected by a random password shown only on the Flipper's screen, and only
+  appears when no saved network works.
+  / 設定用熱點以只顯示在 Flipper 螢幕上的隨機密碼保護，只在沒有可用的已存網路時出現。
 - OTA and asset uploads require the same login. / OTA 與資源上傳需要同樣的登入。
 - No TLS on the local network (an ESP32-S2 limitation in practice); intended for trusted home networks only.
   / 區網內不使用 TLS（實務上 ESP32-S2 的限制）；僅適用於可信任的家用網路。

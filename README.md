@@ -5,10 +5,11 @@ expansion module — no USB cable to a computer required.
 
 用官方 Wi-Fi 開發板（ESP32-S2）當作擴充模組，透過 Wi-Fi 從瀏覽器遙控 Flipper Zero，不需要用 USB 接電腦。
 
-> **Status / 狀態:** Phases 1–2 done: the web app works over USB through the desktop bridge, and the helper
-> app runs CLI commands without a text CLI. The Wi-Fi board firmware is not written yet.
-> / 第 1–2 階段完成：網頁可透過桌面橋接程式以 USB 使用，輔助 App 可在沒有文字 CLI 時執行 CLI 指令。
-> Wi-Fi 板韌體尚未開始。
+> **Status / 狀態:** Phases 1–2 done (web app over USB, helper app). The Wi-Fi board firmware runs, with a
+> setup page and password login (Phases 3–4); measurements and some checks are still open, see the
+> [development plan](docs/ROADMAP.md).
+> / 第 1–2 階段完成（USB 網頁、輔助 App）。Wi-Fi 板韌體可用，含設定頁與密碼登入（第 3–4 階段）；
+> 量測與部分驗證尚未完成，見[開發計劃](docs/ROADMAP.md)。
 
 ## Idea / 構想
 
@@ -73,6 +74,44 @@ node --test web/test/                       # unit tests (Node 22+) / 單元測�
 node web/test/live_smoke.mjs                # end-to-end against a running bridge and a real Flipper / 實機端對端測試
 node web/test/helper_live.mjs --matrix      # helper app, bridge started with --cli helper / 輔助 App 實機測試
 ```
+
+## Wi-Fi board / Wi-Fi 板
+
+Build and flash with PlatformIO in `firmware/` (first time over USB: hold BOOT, press RESET, release BOOT):
+
+在 `firmware/` 用 PlatformIO 建置與燒錄（第一次透過 USB：按住 BOOT、按一下 RESET、放開 BOOT）：
+
+```bash
+cd firmware
+pio run -t upload        # firmware / 韌體
+pio run -t uploadfs      # web app / 網頁
+```
+
+First setup / 首次設定:
+
+1. Plug the board into the Flipper and press RESET on the board. With no saved network it opens a setup
+   access point; its name (`FLIPPER-SETUP-XXXX`) and password appear on the **Flipper's screen**. Any Flipper
+   key closes that screen; a short press on the board's BOOT button shows it again.
+2. Join that network with a phone. The setup page opens by itself, or open `http://192.168.4.1/`.
+3. Pick your network (2.4 GHz only), enter its password, choose an **admin password** (there is no default),
+   and keep or change the hostname and port. Save: the board restarts and joins your network.
+4. Back on your network, open `http://flipper.local/` (or the hostname you chose) and log in.
+
+---
+
+1. 把板子插上 Flipper，按板子的 RESET。沒有已存網路時會開設定熱點，名稱（`FLIPPER-SETUP-XXXX`）
+   與密碼顯示在 **Flipper 螢幕**上。按 Flipper 任一鍵可關閉該畫面，短按板子的 BOOT 鈕可再顯示。
+2. 用手機連上該熱點，設定頁會自動跳出，或開啟 `http://192.168.4.1/`。
+3. 選擇你的網路（只支援 2.4 GHz）、輸入密碼、設定**管理密碼**（沒有預設密碼），主機名稱與埠可沿用或修改。
+   儲存後板子會重開並連上你的網路。
+4. 回到你的網路，開啟 `http://flipper.local/`（或你設定的主機名稱）並登入。
+
+Later: **Settings** (top right of the remote) changes the same settings; **Log out** ends the session. If the
+saved network stays unreachable, the setup access point comes back by itself. Forgot the admin password? Hold
+BOOT for 5 seconds to erase all settings.
+
+之後：遙控頁右上角的 **Settings** 可修改同樣的設定，**Log out** 登出。已存網路一直連不上時，設定熱點會自動
+再出現。忘記管理密碼時，按住 BOOT 5 秒即可清除所有設定。
 
 ## Documents / 文件
 
