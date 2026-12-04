@@ -1,5 +1,7 @@
 #include "expansion.h"
 
+#include <esp_heap_caps.h>
+
 #include <Arduino.h>
 #include <driver/uart.h>
 #include <freertos/FreeRTOS.h>
@@ -27,7 +29,7 @@ constexpr uint32_t kControlAckMs = 1000;    // StopRpc/StartRpc may take a momen
 constexpr uint32_t kPartialFrameMs = 50;    // a started frame must complete within this time
 constexpr uint32_t kPulseUs = 100;          // length of the RX pull-down that wakes the Flipper
 
-constexpr size_t kTxBufferSize = 16 * 1024;     // web -> Flipper RPC bytes
+constexpr size_t kTxBufferSize = 128 * 1024;    // web -> Flipper RPC bytes, in PSRAM
 constexpr size_t kEventBufferSize = 48 * 1024;  // Flipper -> web events
 constexpr size_t kAssemblySize = 4096;          // largest RPC message forwarded in one piece
 
@@ -465,7 +467,12 @@ void begin(int uart_num, int tx_pin, int rx_pin, uint32_t baud) {
     g_port = static_cast<uart_port_t>(uart_num);
     g_baud = baud;
     g_stats.requested_baud = baud;
-    g_tx = xStreamBufferCreate(kTxBufferSize, 1);
+    // The transmit buffer lives in PSRAM: a file upload arrives much faster over Wi-Fi than the UART
+    // drains it. The web app keeps below the free space (tx_free(), "txfree" message).
+    static StaticStreamBuffer_t tx_struct;
+    auto* tx_storage = static_cast<uint8_t*>(heap_caps_malloc(kTxBufferSize + 1, MALLOC_CAP_SPIRAM));
+    g_tx = tx_storage ? xStreamBufferCreateStatic(kTxBufferSize, 1, tx_storage, &tx_struct)
+                      : xStreamBufferCreate(16 * 1024, 1);
     g_events = xRingbufferCreate(kEventBufferSize, RINGBUF_TYPE_NOSPLIT);
 
     uart_config_t cfg = {};
@@ -485,6 +492,10 @@ void begin(int uart_num, int tx_pin, int rx_pin, uint32_t baud) {
 
 bool flipper_up() { return g_flipper; }
 bool rpc_up() { return g_rpc; }
+
+size_t tx_free() { return g_tx ? xStreamBufferSpacesAvailable(g_tx) : 0; }
+
+size_t tx_size() { return g_tx ? xStreamBufferSpacesAvailable(g_tx) + xStreamBufferBytesAvailable(g_tx) : 0; }
 
 bool write(const uint8_t* data, size_t size) {
     if (!g_rpc) return false;

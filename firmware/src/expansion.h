@@ -44,6 +44,10 @@ bool rpc_up();
 // transmit buffer cannot take all of them.
 bool write(const uint8_t* data, size_t size);
 
+// Free space and total size of the transmit buffer (web -> Flipper), for the web app's flow control.
+size_t tx_free();
+size_t tx_size();
+
 // Stop and start the RPC session (drops streams and requests in flight). Status events carry `reason`.
 void restart_rpc(const char* reason);
 

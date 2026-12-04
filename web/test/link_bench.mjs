@@ -1,11 +1,13 @@
 // Link benchmark against a running backend and a real Flipper Zero.
-//   node web/test/link_bench.mjs [ws://host/ws] [--size 32768] [--pings 50] [--menu] [--seconds 10]
+//   node web/test/link_bench.mjs [ws://host/ws] [--login] [--size 32768] [--pings 50] [--menu] [--seconds 10]
+// --login asks for the admin password of the Wi-Fi board (see bench_session.mjs); later runs reuse the token.
 // Measures RPC round-trip time (ping), storage write and read throughput (writes and removes
 // /ext/.fwr_bench.bin) and the screen stream. With --menu it also measures the interactive frame
 // rate: it opens the main menu with OK, moves Down/Up as fast as frames come back, then presses Back.
 // Only use --menu when the Flipper shows the desktop.
 
 import { Connection, RpcClient } from '../js/rpc.js';
+import { api, httpBase, sessionToken } from './bench_session.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, def) => {
@@ -20,7 +22,9 @@ const menu = args.includes('--menu');
 const PATH = '/ext/.fwr_bench.bin';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const conn = new Connection(url, { reconnect: false });
+const base = httpBase(url);
+const token = await sessionToken(base, args);
+const conn = new Connection(url, { reconnect: false, token });
 const rpc = new RpcClient(conn, { timeout: 15000 });
 let frames = 0;
 rpc.addEventListener('frame', () => { frames++; });
@@ -28,10 +32,13 @@ rpc.addEventListener('frame', () => { frames++; });
 const session = new Promise((resolve, reject) => {
   const t = setTimeout(() => reject(new Error('no rpc session')), 10000);
   rpc.addEventListener('session', () => { clearTimeout(t); resolve(); }, { once: true });
+  conn.addEventListener('authfail', () => { clearTimeout(t); reject(new Error('login needed: run with --login')); });
 });
 conn.connect();
 await session;
 console.log(`backend: ${conn.hello.backend} ${conn.hello.version}`);
+const info = token ? await api(base, token, 'api/info').catch(() => null) : null;
+if (info) console.log(`link: ${info.link.baud} baud, Wi-Fi RSSI ${info.rssi} dBm`);
 
 const pct = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 
@@ -95,5 +102,12 @@ if (menu) {
   }
 }
 await rpc.stopScreenStream().catch(() => {});
+if (info) {
+  const after = await api(base, token, 'api/info').catch(() => null);
+  if (after) {
+    const keys = ['link_drops', 'checksum_errors', 'ack_timeouts', 'rx_timeouts', 'nacks', 'dropped_events', 'tx_overflows'];
+    console.log(`link errors during the run: ${keys.map((k) => `${k} ${after.link[k] - info.link[k]}`).join(', ')}`);
+  }
+}
 conn.close();
 process.exit(0);

@@ -26,14 +26,14 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.3.0";
+constexpr const char* kVersion = "0.3.1";
 constexpr const char* kProtobuf = "0.25";
 
 // UART0 of the ESP32-S2 is wired to the Flipper's USART (GPIO header pins 13 TX / 14 RX).
 constexpr int kUart = 0;
 constexpr int kTxPin = 43;  // to the Flipper's RX (pin 14)
 constexpr int kRxPin = 44;  // from the Flipper's TX (pin 13)
-constexpr uint32_t kBaud = 230400;
+constexpr uint32_t kBaud = 921600;  // measured: 1000000 stable, 1500000 fails (ARCHITECTURE §4)
 constexpr uint32_t kMinBaud = 9600, kMaxBaud = 4000000;  // range the Flipper accepts
 
 constexpr int kBootButton = 0;                        // BOOT button: hold 5 s for a factory reset
@@ -96,6 +96,7 @@ String hello_json() {
     caps["cli"] = "helper";
     caps["auth"] = "password";
     caps["ota"] = false;
+    caps["tx_window"] = expansion::tx_size();  // the web app asks "txfree" before sending more
     return to_string(doc);
 }
 
@@ -198,6 +199,12 @@ void handle_text(AsyncWebSocketClient* client, const char* data, size_t len) {
         handle_auth(client, msg);
     } else if (client->id() != g_active) {
         if (!id.isNull()) send_error(client, id, "auth required");
+    } else if (!strcmp(type, "txfree")) {
+        JsonDocument answer;
+        answer["type"] = "txfree";
+        if (!id.isNull()) answer["id"] = id;
+        answer["free"] = expansion::tx_free();
+        client->text(to_string(answer));
     } else if (!strcmp(type, "cli")) {
         send_error(client, id, "native cli disabled");  // the web app uses the helper FAP instead
     } else if (!id.isNull()) {

@@ -160,6 +160,7 @@ WebSocket 開啟後第一則訊息。
 | `caps.cli` | `"native"`: backend runs CLI lines itself (§`cli`). `"helper"`: the web app must use the helper FAP. `"none"`: no CLI. / `"native"` 後端自己執行 CLI；`"helper"` 網頁要透過輔助 App；`"none"` 沒有 CLI。 |
 | `caps.auth` | `"none"` or `"password"`. With `"password"`, nothing but `auth` is accepted until login succeeds. / 為 `"password"` 時，登入成功前只接受 `auth`。 |
 | `caps.ota` | `true` if the `ota` operations exist. / 是否支援 `ota`。 |
+| `caps.tx_window` | Optional (Wi-Fi board): size in bytes of the backend's transmit buffer toward the Flipper. When present, the web app sends requests larger than 4 KB in 4 KB slices and asks `txfree` before each slice that may not fit. / 選填（Wi-Fi 板）：後端送往 Flipper 的傳送緩衝大小。有此欄位時，網頁把超過 4 KB 的請求切成 4 KB，可能放不下前先用 `txfree` 詢問。 |
 
 #### `status` (backend → web) / `status`（後端 → 網頁）
 
@@ -229,6 +230,16 @@ Only when `caps.auth` is `"password"` (Wi-Fi board). The web app normally gets a
   和 `"taken over"` 一樣，用戶端不可自動重連。
 - token 為 32 個十六進位字元，只存在 RAM（重開機後全部登出），最多同時 4 個（最久沒用的會被擠掉），
   12 小時沒使用就失效。變更管理密碼會讓所有 token 失效。
+
+#### `txfree` (web → backend → web) / `txfree`（網頁 → 後端 → 網頁）
+
+Only when `caps.tx_window` is set. Asks for the free space in the transmit buffer; binary data beyond it
+would be dropped. / 只在有 `caps.tx_window` 時使用。詢問傳送緩衝剩餘空間；超過的二進位資料會被丟棄。
+
+```json
+{ "type": "txfree", "id": 7 }
+{ "type": "txfree", "id": 7, "free": 126976 }
+```
 
 #### `cli` (web → backend → web) / `cli`（網頁 → 後端 → 網頁）
 

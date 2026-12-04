@@ -284,11 +284,35 @@ runs, the link drops and the firmware must reconnect afterwards.
 
 只有在沒有 App 佔用 UART（例如 GPIO 工具）時，Expansion 服務才會監聽。這類 App 執行時連線會中斷，之後韌體要自動重連。
 
-**[verify]** Highest stable baud rate, and real throughput with stop-and-wait framing. A screen frame is
-1024 bytes (≈ 17 data frames), so the achievable screen refresh rate must be measured.
+Measured (firmware 0.3.1, Flipper 1.5.1, Wi-Fi RSSI about -45 dBm; `web/test/link_bench.mjs`,
+`web/test/baud_sweep.mjs`):
 
-**[verify]** 最高穩定速率，以及停等式 frame 的實際吞吐量。一張畫面 1024 bytes（約 17 個 data frame），
-可達到的畫面更新率需要實測。
+| Baud / 速率 | Ping 200 B (median) | Write / 寫入 | Read / 讀取 | Menu (fps, press→frame) / 選單 |
+|---|---|---|---|---|
+| 230400 | 31 ms | 15.6 KB/s | 14.6 KB/s | 11.9 fps, 95 ms |
+| 460800 | 21 ms | 24.8 KB/s | 24.6 KB/s | |
+| **921600 (default)** | 16 ms | 40 KB/s | 37 KB/s | 18.3 fps, 58 ms |
+| 1000000 | 15 ms | 43 KB/s | 38 KB/s | |
+| 1500000 | fails (ack timeout) | | | |
+
+- 921600 and 1000000 were stable with 256 KB write/read/verify runs; 1500000 failed every time. The default
+  is 921600, leaving a margin. An empty ping takes about 10 ms over Wi-Fi.
+- The screen stream sends a frame only when the screen changes (about 2 fps on an idle desktop).
+- A file upload arrives over Wi-Fi faster than the UART drains it: the transmit buffer is 128 KB in PSRAM
+  and the web app sends large requests in 4 KB slices after asking for the free space (`txfree`, PROTOCOL §2).
+- Power: the Flipper draws about 85 mA from its battery with the board joined to a network and idle
+  (Flipper `info power`, battery current), so a full battery lasts roughly a day. GPIO power stays on at the
+  desktop: the board ran from the Flipper alone with no USB on either device.
+
+實測（韌體 0.3.1、Flipper 1.5.1、Wi-Fi 訊號約 -45 dBm）：如上表。
+
+- 921600 與 1000000 在 256 KB 讀寫驗證都穩定，1500000 每次都失敗。預設採 921600 以保留餘裕。空 ping 經
+  Wi-Fi 約 10 ms。
+- 畫面串流只在畫面改變時送出（桌面靜置約 2 fps）。
+- 上傳檔案時 Wi-Fi 收資料比 UART 送出快：傳送緩衝改為 PSRAM 中的 128 KB，網頁把大請求切成 4 KB，每段先詢問
+  剩餘空間（`txfree`，PROTOCOL §2）。
+- 耗電：板子連上網路、閒置時，Flipper 電池放電約 85 mA（Flipper `info power` 的電池電流），滿電約可用一天。
+  停在主畫面時 GPIO 持續供電：兩台都不接 USB 時板子只靠 Flipper 供電仍正常運作。
 
 ## 5. RPC subset / 使用的 RPC 子集
 

@@ -131,6 +131,7 @@ export class Connection extends EventTarget {
 }
 
 const READ_CHUNK = 512;  // PB_Storage.File.data max_size
+const TX_SLICE = 4096;   // flow-controlled slice size, see _transmit
 
 /**
  * Flipper RPC client on top of a Connection.
@@ -242,12 +243,28 @@ export class RpcClient extends EventTarget {
       const p = { id, parts: [], resolve, reject, onPart, timeout, what };
       this.pending = p;
       this._arm(p);
-      try {
-        this.conn.sendBinary(bytes);
-      } catch (e) {
-        this._fail(e);
-      }
+      this._transmit(bytes).catch((e) => this._fail(e));
     });
+  }
+
+  /**
+   * Send the request bytes. A backend with a limited transmit buffer (Wi-Fi board: hello caps.tx_window)
+   * gets large requests (file uploads) in slices, each only once the backend reports enough free space.
+   */
+  async _transmit(bytes) {
+    const caps = (this.conn.hello && this.conn.hello.caps) || {};
+    if (!caps.tx_window || bytes.length <= TX_SLICE) { this.conn.sendBinary(bytes); return; }
+    let credit = 0;
+    for (let o = 0; o < bytes.length; o += TX_SLICE) {
+      const part = bytes.subarray(o, o + TX_SLICE);
+      while (credit < part.length) {
+        const r = await this.conn.request({ type: 'txfree' }, 5000);
+        credit = (r.free || 0) - TX_SLICE;  // keep a slice of margin
+        if (credit < part.length) await new Promise((res) => setTimeout(res, 30));
+      }
+      this.conn.sendBinary(part);
+      credit -= part.length;
+    }
   }
 
   /** How cli() runs: 'native' (backend), 'helper' (helper FAP) or 'none'. */

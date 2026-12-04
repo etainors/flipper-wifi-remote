@@ -114,9 +114,10 @@ CLI 主控台、LED 與震動、FAP 安裝／更新）。結果見 [ARCHITECTURE
 **Done when / 完成條件:** the unchanged web app works over Wi-Fi with no USB connected to either device.
 / 不改網頁，就能在兩台裝置都不接 USB 的情況下透過 Wi-Fi 使用。
 
-**Status / 狀態:** firmware works (a phone controls the Flipper over Wi-Fi). Pending: the measurements above
-and the test with no USB on either device. / 韌體可用（手機可透過 Wi-Fi 遙控 Flipper）。待完成：上述量測，
-以及兩台裝置都不接 USB 的測試。
+**Status / 狀態:** done. Verified with no USB on either device (screen, keys, files, LED); measurements in
+[ARCHITECTURE.md](ARCHITECTURE.md) §4. They found and fixed an upload bug (transmit buffer overflow) and
+raised the default baud rate to 921600. / 完成。兩台都不接 USB 時驗證通過（畫面、按鍵、檔案、LED）；量測結果
+見 ARCHITECTURE.md §4。量測中發現並修正上傳問題（傳送緩衝溢出），預設速率提高到 921600。
 
 ## Phase 4 — Setup and security / 設定與安全
 
