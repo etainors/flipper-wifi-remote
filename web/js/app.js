@@ -5,6 +5,7 @@ import { FileType } from './proto.js';
 import { Screen } from './screen.js';
 import { HELPER_PATH } from './helper.js';
 import { getToken, logout } from './session.js';
+import { neonColor } from './neon.js';
 
 const $ = (id) => document.getElementById(id);
 const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -38,7 +39,7 @@ conn.addEventListener('hello', (e) => {
   $('cli-form').hidden = mode === 'none';
   $('cli-hint-native').hidden = mode !== 'native';
   $('cli-hint-helper').hidden = mode !== 'helper';
-  for (const id of ['led-set', 'led-off', 'vibro']) $(id).disabled = mode === 'none';
+  for (const id of ['led-set', 'led-off', 'neon', 'vibro']) $(id).disabled = mode === 'none';
 });
 // The backend wants a login (Wi-Fi board): no token, an expired one, or we were logged out.
 conn.addEventListener('authfail', (e) => {
@@ -77,11 +78,15 @@ rpc.addEventListener('session', async () => {
 const LONG_MS = 500;
 const held = {};
 
+// Key events wait for keyGate: a key press first stops the neon LED (and, in helper mode, closes the
+// helper app so the key reaches the Flipper's own screen). Chaining keeps the events in order.
+let keyGate = Promise.resolve();
 function send(key, type) {
-  rpc.input(key, type).catch((err) => message(`input: ${err.message}`));
+  keyGate.then(() => rpc.input(key, type)).catch((err) => message(`input: ${err.message}`));
 }
 function keyDown(key) {
   if (held[key]) return;
+  if (neon) keyGate = stopNeon(true);
   send(key, 'press');
   const h = { long: false };
   h.timer = setTimeout(() => { h.long = true; send(key, 'long'); }, LONG_MS);
@@ -315,11 +320,66 @@ async function setLed(r, g, b) {
   }
 }
 
-$('led-set').addEventListener('click', () => {
+// Neon: red → magenta → blue → cyan → green → yellow, one round in 3 s. The color follows the clock, so the
+// round takes 3 s however fast the backend is; consecutive colors differ in one channel, so each update is
+// one `led` command. Any Flipper key, Set LED and LED off stop it; Vibrate does not.
+let neon = null;  // {on, done, updates, t0, failed}
+
+async function neonLoop(n) {
+  const cur = [-1, -1, -1];
+  try {
+    while (n.on) {
+      const c = neonColor(performance.now() - n.t0);
+      let sent = false;
+      for (let k = 0; k < 3 && n.on; k++) {
+        if (c[k] === cur[k]) continue;
+        const out = await runCli(`led ${'rgb'[k]} ${c[k]}`);
+        if (out.trim()) throw new Error(out.trim());
+        cur[k] = c[k];
+        n.updates++;
+        sent = true;
+      }
+      if (!sent) await sleep(20);
+      const s = (performance.now() - n.t0) / 1000;
+      if (s > 1) ledStatus(`neon, ${(n.updates / s).toFixed(1)} updates/s`);
+    }
+  } catch (err) {
+    n.failed = true;
+    ledStatus(`neon: ${err.message}`);
+    if (neon === n) { neon = null; $('neon').classList.remove('on'); }
+  }
+}
+
+function startNeon() {
+  if (neon) return;
+  neon = { on: true, updates: 0, t0: performance.now() };
+  neon.done = neonLoop(neon);
+  $('neon').classList.add('on');
+  ledStatus('neon…');
+}
+
+/** Stop the neon and switch the LED off. forKey: also close the helper so a key press reaches the Flipper. */
+async function stopNeon(forKey = false) {
+  const n = neon;
+  if (!n) return;
+  neon = null;
+  n.on = false;
+  $('neon').classList.remove('on');
+  await n.done;
+  if (!n.failed) await setLed(0, 0, 0);
+  if (forKey && rpc.cliMode === 'helper') await rpc.helper.stop().catch(() => {});
+}
+
+$('neon').addEventListener('click', () => (neon ? stopNeon() : startNeon()));
+$('led-set').addEventListener('click', async () => {
+  await stopNeon();
   const hex = $('led-color').value;
   setLed(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
 });
-$('led-off').addEventListener('click', () => setLed(0, 0, 0));
+$('led-off').addEventListener('click', async () => {
+  if (neon) await stopNeon();
+  else setLed(0, 0, 0);
+});
 $('vibro').addEventListener('click', async () => {
   ledStatus('…');
   try {

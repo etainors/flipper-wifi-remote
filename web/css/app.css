@@ -172,3 +172,5 @@ a.btn { text-decoration: none; display: inline-block; }
   #cli-line { min-width: 0; }
   #d-table td:first-child { width: 45%; }
 }
+
+#neon.on { background: linear-gradient(90deg, #f44, #f4f, #44f, #4ff, #4f4, #ff4); color: #000; font-weight: 600; }
