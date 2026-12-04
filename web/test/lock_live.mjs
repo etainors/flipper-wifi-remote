@@ -63,7 +63,7 @@ await step('long press Up locks, lock state is pushed', async () => {
   if (!(await rpc.desktopLocked())) throw new Error('is_locked says unlocked');
   return `pushed ${ms} ms after the key`;
 });
-await sleep(800);  // let the lock animation finish
+await sleep(2500);  // Back presses right after locking are ignored (seen over USB with 800 ms)
 await step(viaBack ? 'Back x3 unlocks' : 'RPC unlock', async () => {
   const t0 = Date.now();
   if (viaBack) await rpc.unlockWithBack();

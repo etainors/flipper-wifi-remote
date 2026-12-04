@@ -147,8 +147,8 @@ with login and remote use while the saved network is down, and rejoining it once
 ## Extras before Phase 5 / 第 5 階段前的加值功能
 
 - Keypad lock: state pushed by the Flipper (desktop status subscription), **Unlock** (RPC, Back x3 as a
-  fallback), optional unlock before key presses. Checked on a real device over the Wi-Fi board
-  (`web/test/lock_live.mjs`, both unlock paths).
+  fallback), optional unlock before key presses. Checked on a real device over the Wi-Fi board and the USB
+  bridge (`web/test/lock_live.mjs`, both unlock paths; Back presses right after locking are ignored).
 - TV view for casting the screen with Chrome's *Cast tab*; checked on a real Cast device. Other casting
   ways are compared in [ARCHITECTURE.md](ARCHITECTURE.md) §9.
 - `web/test/dev_proxy.mjs`: try web changes against the board without flashing.
@@ -156,7 +156,7 @@ with login and remote use while the saved network is down, and rejoining it once
 ---
 
 - 按鍵鎖：由 Flipper 主動推送狀態（訂閱 desktop status）、**Unlock**（RPC，退而求其次用 Back×3）、可選的按鍵前
-  自動解鎖。已經由 Wi-Fi 板在實機驗證（`web/test/lock_live.mjs`，兩種解鎖方式）。
+  自動解鎖。已經由 Wi-Fi 板與 USB 橋接在實機驗證（`web/test/lock_live.mjs`，兩種解鎖方式；剛上鎖時按的 Back 會被忽略）。
 - 用 Chrome「投放分頁」投放畫面的 TV view；已在實際 Cast 裝置上驗證。其他投放方式的比較見
   [ARCHITECTURE.md](ARCHITECTURE.md) §9。
 - `web/test/dev_proxy.mjs`：不必燒錄就能拿板子試網頁修改。
