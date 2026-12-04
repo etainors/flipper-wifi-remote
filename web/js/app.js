@@ -241,11 +241,19 @@ function useCast(c) {
   c.onclose = c.onterminate = () => { if (cast === c) { cast = null; castShow(false); } };
   if (c.state === 'connected') tvHello();
 }
-if (window.PresentationRequest && window.isSecureContext) {
+$('cast').hidden = false;
+if (!(window.PresentationRequest && window.isSecureContext)) {
+  // Plain http:// (the Wi-Fi board): Chrome offers the Presentation API only to HTTPS and localhost pages.
+  // Open the TV view instead; it tells how to cast it.
+  $('cast').title = 'This http:// page cannot start casting itself: opens the TV view, then right-click → Cast…';
+  $('cast').addEventListener('click', () => {
+    window.open('tv.html', 'fwr-tv');
+    message('Chrome allows the Cast button only on HTTPS or localhost pages: right-click the TV view → Cast…');
+  });
+} else {
   const request = new PresentationRequest([new URL('tv.html', location.href).href]);
   navigator.presentation.defaultRequest = request;  // also used by Chrome's own Cast menu
   request.addEventListener('connectionavailable', (e) => useCast(e.connection));
-  $('cast').hidden = false;
   request.getAvailability().then((a) => {
     const show = () => castShow(!!cast, a.value ? 'Show the screen on a Cast device' : 'Chrome found no device for this page yet');
     a.onchange = show;
