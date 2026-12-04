@@ -55,7 +55,11 @@
 </section>
 
 <section id="tab-cli" class="tab">
-  <p id="cli-off" hidden>This backend has no native CLI.</p>
+  <p id="cli-off" hidden>This backend has no CLI.</p>
+  <p id="cli-busy" class="notice" hidden>An app is open on the Flipper, so the Remote Helper cannot start.
+    Return to the desktop (press Back until the dolphin shows) and run the command again.</p>
+  <p id="cli-missing" class="notice" hidden>The Remote Helper app is not installed on the Flipper.
+    Install it from the Device tab.</p>
   <pre id="cli-out"></pre>
   <form id="cli-form" class="row">
     <span class="prompt">&gt;:</span>
@@ -63,7 +67,10 @@
     <button>Run</button>
     <button type="button" id="cli-clear">Clear</button>
   </form>
-  <p class="hint">The screen mirror pauses while a command runs. Interactive commands end after the timeout.</p>
+  <p class="hint" id="cli-hint-native">The screen mirror pauses while a command runs. Interactive commands end after the timeout.</p>
+  <p class="hint" id="cli-hint-helper" hidden>Commands run in the Remote Helper app on the Flipper, which starts only while
+    no other app is open. <code>led</code> and <code>vibro</code> are done by the helper itself. Interactive commands end
+    after the timeout.</p>
 </section>
 
 <section id="tab-device" class="tab">
@@ -72,6 +79,22 @@
     <button id="d-refresh">Refresh</button>
     <button id="d-reboot" class="danger">Reboot</button>
   </div>
+  <h3>LED and vibration</h3>
+  <div class="row">
+    <input id="led-color" type="color" value="#00ff00" title="LED color">
+    <button id="led-set">Set LED</button>
+    <button id="led-off">LED off</button>
+    <button id="vibro">Vibrate</button>
+    <span id="led-status"></span>
+  </div>
+  <h3>Remote Helper app</h3>
+  <div class="row">
+    <span id="h-status">not checked</span>
+    <button id="h-check">Check</button>
+    <button id="h-install">Install / update</button>
+  </div>
+  <p class="hint">Needed for CLI, LED and vibration when the backend has no native CLI (Wi-Fi board).
+    Installed as <code>/ext/apps/Tools/fwr_helper.fap</code>.</p>
 </section>
 
 <script type="module" src="js/app.js"></script>

@@ -3,6 +3,7 @@
 import { Connection, RpcClient } from './rpc.js';
 import { FileType } from './proto.js';
 import { Screen } from './screen.js';
+import { HELPER_PATH } from './helper.js';
 
 const $ = (id) => document.getElementById(id);
 const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -28,9 +29,12 @@ $('takeover').addEventListener('click', () => { $('takeover').hidden = true; mes
 conn.addEventListener('hello', (e) => {
   const h = e.detail;
   $('pill-backend').textContent = h.backend;
-  const native = h.caps && h.caps.cli === 'native';
-  $('cli-off').hidden = native;
-  $('cli-form').hidden = !native;
+  const mode = rpc.cliMode;
+  $('cli-off').hidden = mode !== 'none';
+  $('cli-form').hidden = mode === 'none';
+  $('cli-hint-native').hidden = mode !== 'native';
+  $('cli-hint-helper').hidden = mode !== 'helper';
+  for (const id of ['led-set', 'led-off', 'vibro']) $(id).disabled = mode === 'none';
 });
 conn.addEventListener('status', (e) => {
   const s = e.detail;
@@ -52,6 +56,7 @@ rpc.addEventListener('session', async () => {
   }
   if (!deviceName) loadDevice();
   if (!filesLoaded) listDir($('f-path').value);
+  if (rpc.cliMode === 'helper' && !helperChecked) checkHelper();
 });
 
 // ------------------------------------------------------------ buttons ----
@@ -242,7 +247,7 @@ $('cli-form').addEventListener('submit', async (e) => {
   cliPrint(`>: ${line}`, 'cmd');
   input.disabled = true;
   try {
-    const out = await rpc.cli(line);
+    const out = await runCli(line);
     if (out) cliPrint(out);
   } catch (err) {
     if (err.output) cliPrint(err.output);
@@ -259,6 +264,98 @@ $('cli-line').addEventListener('keydown', (e) => {
   e.target.value = history[historyPos] || '';
 });
 $('cli-clear').addEventListener('click', () => $('cli-out').replaceChildren());
+
+/**
+ * rpc.cli() plus the helper prompts: "return to the desktop" when another app is open, and
+ * "install the helper" when it is missing.
+ */
+async function runCli(line, timeoutSec) {
+  try {
+    const out = await rpc.cli(line, timeoutSec);
+    $('cli-busy').hidden = true;
+    $('cli-missing').hidden = true;
+    return out;
+  } catch (err) {
+    $('cli-busy').hidden = err.code !== 'busy';
+    $('cli-missing').hidden = err.code !== 'missing';
+    if (err.code === 'busy') message('An app is open on the Flipper: return to the desktop and try again');
+    if (err.code === 'missing') { message('Remote Helper app not installed: see the Device tab'); helperStatus('not installed'); }
+    throw err;
+  }
+}
+
+// -------------------------------------------------------- LED / vibro ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function ledStatus(text) { $('led-status').textContent = text; }
+
+async function setLed(r, g, b) {
+  ledStatus('…');
+  try {
+    for (const [ch, v] of [['r', r], ['g', g], ['b', b]]) {
+      const out = await runCli(`led ${ch} ${v}`);
+      if (out.trim()) throw new Error(out.trim());
+    }
+    ledStatus(r || g || b ? `LED ${r},${g},${b}` : 'LED off');
+  } catch (err) {
+    ledStatus(`LED: ${err.message}`);
+  }
+}
+
+$('led-set').addEventListener('click', () => {
+  const hex = $('led-color').value;
+  setLed(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
+});
+$('led-off').addEventListener('click', () => setLed(0, 0, 0));
+$('vibro').addEventListener('click', async () => {
+  ledStatus('…');
+  try {
+    const out = await runCli('vibro 1');
+    await sleep(500);
+    await runCli('vibro 0');
+    ledStatus(out.trim() || 'vibrated 0.5 s');
+  } catch (err) {
+    ledStatus(`vibro: ${err.message}`);
+  }
+});
+
+// ------------------------------------------------------- helper app ----
+let helperChecked = false;
+let bundledFap = null;
+function helperStatus(text) { $('h-status').textContent = text; }
+
+async function bundled() {
+  if (!bundledFap) {
+    const r = await fetch('helper/fwr_helper.fap', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('no helper FAP bundled with this web app (build helper-fap/)');
+    bundledFap = new Uint8Array(await r.arrayBuffer());
+  }
+  return bundledFap;
+}
+
+async function checkHelper() {
+  helperChecked = true;
+  helperStatus('checking…');
+  try {
+    const state = await rpc.helper.check(await bundled());
+    helperStatus({ current: 'installed, up to date', outdated: 'installed, OUTDATED', missing: 'not installed' }[state]);
+    if (state !== 'current' && rpc.cliMode === 'helper') message(`Remote Helper app ${state === 'missing' ? 'not installed' : 'outdated'}: see the Device tab`);
+  } catch (err) {
+    helperStatus(err.message);
+  }
+}
+
+$('h-check').addEventListener('click', checkHelper);
+$('h-install').addEventListener('click', async () => {
+  try {
+    const bytes = await bundled();
+    helperStatus('installing…');
+    await rpc.helper.install(bytes);
+    helperStatus(`installed ${HELPER_PATH} (${fmtSize(bytes.length)})`);
+    $('cli-missing').hidden = true;
+  } catch (err) {
+    helperStatus(`install failed: ${err.message}`);
+  }
+});
 
 // ------------------------------------------------------------- device ----
 const DEVICE_KEYS = [
