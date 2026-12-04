@@ -76,6 +76,10 @@ implemented in the web app.
   cast to a TV with Chrome's built-in *Cast tab* (right-click → Cast…). It receives frames from the remote
   page through a `BroadcastChannel` instead of opening its own backend connection (a second connection
   would take over the first), and passes keyboard keys back. The casting browser has to stay open.
+- **Cast button**: where the page is a secure context (HTTPS, or the bridge on `127.0.0.1`), the Presentation
+  API opens Chrome's device picker and Chrome itself shows `tv.html` on the chosen Cast device, rendered in
+  a hidden tab. Frames then go over the `PresentationConnection` (binary messages = frames, text = JSON
+  state). Not available on the board's plain `http://` page.
 - **Capability detection**: on connect, the backend reports what it supports (e.g. `cli: native`,
   `cli: helper`, `ota`), and the UI hides or adapts features accordingly.
 
@@ -86,6 +90,7 @@ implemented in the web app.
 - **RPC 用戶端**：command ID、`has_next` 多段回應、請求逾時，以及單一佇列避免指令交錯。
 - 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED（顏色、七彩霓虹、背光）／震動、海豚難過值（讀寫 `/int/.dolphin.state` 後重開機）、按鍵鎖狀態與 **Unlock** 按鈕、可選的「按鍵前先解鎖」（預設關閉），以及 **TV view**（見下）。
 - **TV view**（`tv.html`）：只顯示螢幕，四周黑底，以最大整數倍放大，用 Chrome 內建的「投放分頁」（右鍵 → 投放…）投到電視。畫面經 `BroadcastChannel` 從遙控頁取得，不另開後端連線（第二條連線會接手第一條），鍵盤按鍵也會傳回遙控頁。投放期間瀏覽器要保持開著。
+- **Cast 按鈕**：網頁在安全環境時（HTTPS，或 `127.0.0.1` 上的橋接程式），用 Presentation API 叫出 Chrome 的裝置選單，由 Chrome 自己在隱藏分頁裡顯示 `tv.html` 並送到選定的 Cast 裝置。畫面改經 `PresentationConnection` 傳送（二進位＝畫面，文字＝JSON 狀態）。板子的 `http://` 頁面不能用。
 - **能力偵測**：連線時由後端回報支援哪些功能（例如 `cli: native`、`cli: helper`、`ota`），介面依此隱藏或調整功能。
 
 ### 3.2 Wire format between browser and backend / 瀏覽器與後端之間的格式
@@ -415,6 +420,7 @@ Three ways to show the screen on a Google Cast device were compared:
 | Way | Verdict |
 |---|---|
 | **TV view + Chrome "Cast tab"** | Chosen. No SDK, no registration, works with both backends; Chrome encodes the tab as video, so the sending computer stays on. Verified on a real Cast device. |
+| **Presentation API (Cast button)** | Added as a one-click shortcut for secure contexts (HTTPS, localhost). Same Chrome tab casting underneath, so the same limits. Verified on a real Cast device. |
 | Cast Web Sender SDK + Default Media Receiver | Not practical. The SDK needs a secure context (HTTPS or localhost), which the board's `http://` page is not. The receiver plays HLS/DASH/MP4/WebM or still images, not MJPEG or raw frames; neither the board nor the standard-library bridge can encode video, and reloading still images is slow and flickers. |
 | Custom receiver app | Not done. Needs a paid Cast developer registration and an HTTPS-hosted receiver; an HTTPS page cannot open `ws://` to the board (mixed content), so frames would have to be relayed by a sender page, which again needs a secure context. |
 
@@ -423,6 +429,7 @@ Three ways to show the screen on a Google Cast device were compared:
 | 方式 | 結論 |
 |---|---|
 | **TV view＋Chrome「投放分頁」** | 採用。不需 SDK、不需註冊，兩種後端都能用；由 Chrome 把分頁編成影片，所以送出端電腦要開著。已在實際的 Cast 裝置上驗證。 |
+| **Presentation API（Cast 按鈕）** | 加為一鍵捷徑，限安全環境（HTTPS、localhost）。底層一樣是 Chrome 分頁投放，限制相同。已在實際的 Cast 裝置上驗證。 |
 | Cast Web Sender SDK＋預設媒體接收器 | 不實際。SDK 需要安全環境（HTTPS 或 localhost），板子的 `http://` 頁面不符合。接收器只播 HLS/DASH/MP4/WebM 或靜態圖片，不支援 MJPEG 或原始畫面；板子和只用標準函式庫的橋接程式都無法編碼影片，一直換靜態圖片又慢又會閃。 |
 | 自訂接收器 App | 不做。需要付費的 Cast 開發者註冊與 HTTPS 託管的接收器；HTTPS 頁面不能開 `ws://` 連到板子（混合內容），畫面只能由送出端頁面轉送，而那又需要安全環境。 |
 
