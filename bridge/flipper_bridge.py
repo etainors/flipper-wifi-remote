@@ -80,7 +80,7 @@ class Hub:
             old.close()
             log('client taken over')
             # Reset the session the previous client left behind; statuses go to the new client.
-            threading.Thread(target=self.link.restart_rpc, args=('taken over',), daemon=True).start()
+            threading.Thread(target=self.link.restart_rpc, args=('reset',), daemon=True).start()
         else:
             ws.send_json(dict(type='status', reason='hello', **self.link.state()))
 

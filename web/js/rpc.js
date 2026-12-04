@@ -35,6 +35,7 @@ export class Connection extends EventTarget {
 
   connect() {
     this.stopped = false;
+    this.takenOver = false;
     const ws = new this.WebSocketImpl(this.url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
@@ -72,7 +73,14 @@ export class Connection extends EventTarget {
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
     if (msg.type === 'hello') { this.hello = msg; this.emit('hello', msg); return; }
-    if (msg.type === 'status') { this.status = msg; this.emit('status', msg); return; }
+    if (msg.type === 'status') {
+      // Another controller replaced us: do not reconnect on our own, or two clients would keep
+      // taking the connection from each other. connect() again to take control back.
+      if (msg.reason === 'taken over' && !msg.rpc) { this.stopped = true; this.takenOver = true; }
+      this.status = msg;
+      this.emit('status', msg);
+      return;
+    }
     if (msg.id !== undefined && this.waiting.has(msg.id)) {
       const w = this.waiting.get(msg.id);
       this.waiting.delete(msg.id);

@@ -184,9 +184,13 @@ app restarts it after every `"rpc": true`. Pending requests from the old session
 新的工作階段沒有畫面串流，所以網頁每次收到 `"rpc": true` 都要重新啟動串流。舊工作階段尚未完成的請求會遺失，必須視為失敗。
 
 Only one controller is active at a time. When a new WebSocket connects, the backend sends the old one
-`{"type":"status","flipper":true,"rpc":false,"reason":"taken over"}` and closes it.
+`{"type":"status","flipper":true,"rpc":false,"reason":"taken over"}` and closes it, then resets the RPC session
+for the new one (reason `"reset"`). A client that receives `"taken over"` must **not** reconnect automatically
+(two clients would keep replacing each other); it reconnects only when the user asks.
 
-同時只允許一個控制者。新的 WebSocket 連上時，後端會對舊的送出 `"reason":"taken over"` 的 `status` 並關閉它。
+同時只允許一個控制者。新的 WebSocket 連上時，後端會對舊的送出 `"reason":"taken over"` 的 `status` 並關閉它，
+再替新的連線重設 RPC 工作階段（reason 為 `"reset"`）。收到 `"taken over"` 的用戶端**不可**自動重新連線
+（否則兩個用戶端會互相搶走連線），只在使用者要求時才重連。
 
 #### `auth` (web → backend) / `auth`（網頁 → 後端）
 
