@@ -317,11 +317,11 @@ Requests with a body use `application/x-www-form-urlencoded`; answers are JSON w
 
 | Request / 請求 | Access / 權限 | Purpose / 用途 |
 |---|---|---|
-| `GET /api/state` | open / 公開 | `version`, `mode` (`"setup"`/`"normal"`), `configured`, `has_admin`, `hostname`, `port`, `logged_in`; `ssid` only when logged in or before an admin password exists. / 狀態；`ssid` 只在登入後或尚未設管理密碼時提供。 |
+| `GET /api/state` | open / 公開 | `version`, `mode` (`"setup"`/`"normal"`), `configured`, `has_admin`, `hostname`, `port`, `wifi_mode` (`"client"`/`"ap"`), `has_ap_password`, `logged_in`; `ssid` and `ap_ssid` only when logged in or before an admin password exists. / 狀態；`ssid`、`ap_ssid` 只在登入後或尚未設管理密碼時提供。 |
 | `POST /api/login` `password` | open, throttled / 公開、有節流 | `{ok, token}`. Wrong password: 401, and further attempts are blocked for 1, 2, 4 … 60 s (429 with `retry`). / 密碼錯誤回 401，之後依序封鎖 1、2、4…60 秒（429，附 `retry`）。 |
 | `POST /api/logout` | token | Drops the token and closes its WebSocket. / 讓 token 失效並關閉其 WebSocket。 |
 | `GET /api/scan[?refresh=1]` | open in setup mode, else login / 設定模式公開，否則需登入 | `{state: "scanning"}` or `{state: "done", networks: [{ssid, rssi, secure}]}`; poll until done. / 輪詢直到完成。 |
-| `POST /api/setup` `ssid`, `wifi_password`, `admin_password`, `hostname`, `port`, `current_password` | first setup: open; later: login or `current_password` / 首次設定公開；之後需登入或 `current_password` | Saves and reboots. Empty `wifi_password` with the saved `ssid` keeps the saved one; empty `admin_password` keeps the current one (required the first time, 8–64 characters). / 儲存並重開機。`ssid` 不變且 `wifi_password` 空白時沿用；`admin_password` 空白則沿用（首次必填，8–64 字元）。 |
+| `POST /api/setup` `wifi_mode`, `ssid`, `wifi_password`, `ap_ssid`, `ap_password`, `admin_password`, `hostname`, `port`, `current_password` | first setup: open; later: login or `current_password` / 首次設定公開；之後需登入或 `current_password` | Saves and reboots. `wifi_mode` is `client` (join `ssid`) or `ap` (open the access point `ap_ssid` with the WPA2 password `ap_password`, 8–63 characters). Empty `wifi_password` with the saved `ssid`, or empty `ap_password`, keeps the saved one; empty `admin_password` keeps the current one (required the first time, 8–64 characters). / 儲存並重開機。`wifi_mode` 為 `client`（連上 `ssid`）或 `ap`（開自己的熱點 `ap_ssid`，WPA2 密碼 `ap_password`，8–63 字元）。`ssid` 不變且 `wifi_password` 空白、或 `ap_password` 空白時沿用；`admin_password` 空白則沿用（首次必填，8–64 字元）。 |
 | `POST /api/factory-reset` | login / 需登入 | Erases all settings and reboots into setup mode. / 清除所有設定並重開進設定模式。 |
 | `GET /api/info` | login / 需登入 | Link statistics (measurements). / 連線統計（量測用）。 |
 | `POST /api/baud?value=` | login / 需登入 | Change the Expansion baud rate (measurements). / 變更 Expansion 速率（量測用）。 |

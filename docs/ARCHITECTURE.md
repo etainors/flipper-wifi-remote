@@ -109,7 +109,7 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 
 | Module / 模組 | Responsibility / 職責 |
 |---|---|
-| Wi-Fi | Station mode; falls back to a setup access point when no saved network works. / Station 模式；沒有可用的已存網路時改開設定用熱點。 |
+| Wi-Fi | Client mode (joins a network) or access point mode (its own network), chosen in the settings; falls back to a setup access point when the saved network does not work. / Client 模式（連上網路）或熱點模式（自己開網路），在設定中切換；已存網路連不上時改開設定用熱點。 |
 | Discovery / 探索 | mDNS hostname (e.g. `flipper.local`). / mDNS 主機名稱。 |
 | HTTP | Serves the gzip web app from the asset partition; default port 80 (configurable). / 從資源分割區提供 gzip 網頁；預設 80 埠（可設定）。 |
 | WebSocket | Bridges binary RPC bytes and JSON control messages. / 轉送二進位 RPC 與 JSON 控制訊息。 |
@@ -120,7 +120,7 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 
 #### Setup and login / 設定與登入
 
-- Settings live in NVS (namespace `fwr`): network name and password, admin password hash (PBKDF2-SHA256,
+- Settings live in NVS (namespace `fwr`): Wi-Fi mode, network name and password, access point name and password, admin password hash (PBKDF2-SHA256,
   random salt), hostname (default `flipper`), HTTP port (default 80). Nothing is compiled in.
 - At boot the board tries the saved network for 20 s. Without settings, or if that fails, it starts **setup
   mode**: a WPA2 access point `FLIPPER-SETUP-XXXX` with a random 8-character password that is new on every
@@ -128,25 +128,34 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
   screen** (RPC virtual display), so only someone holding the Flipper can join. Any Flipper key closes that
   screen (a short press on the board's BOOT button shows it again); it also closes when a phone joins or after
   5 minutes.
+- **Access point mode** (chosen in the settings): the board opens its own WPA2 network with the saved name and
+  password (8–63 characters) instead of joining one; the remote is at `http://192.168.4.1/` (mDNS also answers
+  there). Useful where no other network is available; phones joined to it have no internet.
+- The setup access point also serves the login page once an admin password exists, so the remote can be used
+  there after logging in when the saved network is down.
 - In setup mode the board keeps retrying the saved network (every 60 s, only while nobody is on the access
   point) and reboots into normal mode once it works. In normal mode, 3 minutes offline cause a reboot, which
   leads to setup mode if the network stays down.
-- The setup page scans for networks and sets the network, Wi-Fi password, admin password, hostname and port.
+- The setup page chooses the Wi-Fi mode, scans for networks and sets the network, Wi-Fi password, access point
+  name and password, admin password, hostname and port.
   Once an admin password exists, changing settings needs a login or the current admin password, even in
   setup mode.
 - Holding BOOT for 5 s erases all settings (forgotten password).
 
 ---
 
-- 設定存在 NVS（命名空間 `fwr`）：網路名稱與密碼、管理密碼雜湊（PBKDF2-SHA256、隨機 salt）、主機名稱
+- 設定存在 NVS（命名空間 `fwr`）：Wi-Fi 模式、網路名稱與密碼、熱點名稱與密碼、管理密碼雜湊（PBKDF2-SHA256、隨機 salt）、主機名稱
   （預設 `flipper`）、HTTP 埠（預設 80）。韌體內不編譯任何帳密。
 - 開機時先試已存的網路 20 秒。沒有設定或連不上時進入**設定模式**：WPA2 熱點 `FLIPPER-SETUP-XXXX`，
   密碼為每次開機隨機產生的 8 個字元，加上 captive DNS 與 80 埠的設定頁。熱點名稱與密碼顯示在
   **Flipper 螢幕**上（RPC 虛擬螢幕），只有拿著 Flipper 的人才能連上。按 Flipper 任一鍵即關閉該畫面
   （短按板子的 BOOT 鈕可再顯示）；有手機連上熱點或滿 5 分鐘也會自動關閉。
+- **熱點模式**（在設定中選擇）：板子不連其他網路，改用已存的名稱與密碼（8–63 字元）開自己的 WPA2 網路；
+  遙控頁在 `http://192.168.4.1/`（mDNS 也可用）。適合沒有其他網路的場合；連上的手機不會有網際網路。
+- 已設管理密碼時，設定熱點也提供登入頁，已存網路斷線時登入後仍可在那裡遙控。
 - 設定模式中會持續重試已存的網路（每 60 秒，且只在沒有人連著熱點時），連上後重開進一般模式。
   一般模式下離線 3 分鐘會重開機；若網路仍不通就進入設定模式。
-- 設定頁可掃描網路，設定網路、Wi-Fi 密碼、管理密碼、主機名稱與埠。設過管理密碼後，即使在設定模式，
+- 設定頁可選 Wi-Fi 模式、掃描網路，設定網路、Wi-Fi 密碼、熱點名稱與密碼、管理密碼、主機名稱與埠。設過管理密碼後，即使在設定模式，
   變更設定也需要登入或輸入目前的管理密碼。
 - 按住 BOOT 5 秒會清除所有設定（忘記密碼時使用）。
 

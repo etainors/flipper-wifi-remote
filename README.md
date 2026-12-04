@@ -110,8 +110,15 @@ Later: **Settings** (top right of the remote) changes the same settings; **Log o
 saved network stays unreachable, the setup access point comes back by itself. Forgot the admin password? Hold
 BOOT for 5 seconds to erase all settings.
 
+No network around? In **Settings** choose **Board's own Wi-Fi**: the board opens its own password-protected
+network; join it and open `http://192.168.4.1/`. Switch back the same way. When the saved network is down,
+you can also log in on the setup access point and use the remote there.
+
 之後：遙控頁右上角的 **Settings** 可修改同樣的設定，**Log out** 登出。已存網路一直連不上時，設定熱點會自動
 再出現。忘記管理密碼時，按住 BOOT 5 秒即可清除所有設定。
+
+附近沒有網路？在 **Settings** 選 **Board's own Wi-Fi**，板子會開自己的加密網路；連上後開啟
+`http://192.168.4.1/`。用同樣方式可切回。已存網路斷線時，也可以在設定熱點上登入並使用遙控。
 
 ## Documents / 文件
 

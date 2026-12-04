@@ -134,12 +134,13 @@ and the test with no USB on either device. / 韌體可用（手機可透過 Wi-F
 logging in. / 新燒錄的板子可以用手機完成設定，未登入時無法操作任何功能。
 
 **Status / 狀態:** implemented (setup access point with its password on the Flipper's screen, NVS
-settings, login, phone layout). Verified on real devices: first setup of a board with erased NVS from a phone,
-login page before the remote, network scan. Still to verify: joining a second network (needs the home
+settings, login, phone layout, switchable client / access point mode). Verified on real devices: first setup of a board with erased NVS from a phone,
+login page before the remote, network scan, switching to access point mode and using the remote there. Still to
+verify: switching back to client mode, using the remote on the setup access point while the network is down, joining a second network (needs the home
 network), takeover and logout on the board.
 
-實作完成（設定熱點、密碼顯示在 Flipper 螢幕、NVS 設定、登入、手機版面）。已在實機驗證：清除 NVS 的板子
-用手機完成首次設定、進遙控頁前先要求登入、網路掃描。待驗證：改連另一個網路（需要家用網路）、在板子上
+實作完成（設定熱點、密碼顯示在 Flipper 螢幕、NVS 設定、登入、手機版面、可切換 client／熱點模式）。已在實機驗證：清除 NVS 的板子
+用手機完成首次設定、進遙控頁前先要求登入、網路掃描、切到熱點模式並在其上遙控。待驗證：切回 client 模式、網路斷線時在設定熱點上遙控、改連另一個網路（需要家用網路）、在板子上
 接手與登出。
 
 ## Phase 5 — Updates over Wi-Fi / 透過 Wi-Fi 更新
