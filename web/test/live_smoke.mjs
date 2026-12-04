@@ -1,13 +1,16 @@
 // Live smoke test against a running backend and a real Flipper Zero.
-//   node web/test/live_smoke.mjs [ws://127.0.0.1:8080/ws] [--buttons]
+//   node web/test/live_smoke.mjs [ws://127.0.0.1:8080/ws] [--buttons] [--long]
 // Writes and removes /ext/.fwr_smoke_test.bin. With --buttons it presses OK then Back on the device
-// (opens and closes the main menu when the desktop is shown and unlocked).
+// (opens and closes the main menu when the desktop is shown and unlocked). With --long it sends a long
+// press of Up on the desktop, which keypad-locks it (a short press would open the lock menu instead);
+// a desktop that was unlocked before is unlocked again over RPC afterwards.
 
 import { Connection, RpcClient } from '../js/rpc.js';
 
 const args = process.argv.slice(2);
 const url = args.find((a) => a.startsWith('ws')) || 'ws://127.0.0.1:8080/ws';
 const buttons = args.includes('--buttons');
+const longPress = args.includes('--long');
 const TEST_PATH = '/ext/.fwr_smoke_test.bin';
 
 const conn = new Connection(url, { reconnect: false });
@@ -98,6 +101,12 @@ if (conn.hello && conn.hello.caps.cli === 'native') {
     const f = await rpc.stat(TEST_PATH).catch((e) => e);
     if (!(f instanceof Error) || !/NOT_EXIST/.test(f.message)) throw new Error('test file still there');
   });
+} else {
+  await step('storage delete', async () => {
+    await rpc.remove(TEST_PATH);
+    const f = await rpc.stat(TEST_PATH).catch((e) => e);
+    if (!(f instanceof Error) || !/NOT_EXIST/.test(f.message)) throw new Error('test file still there');
+  });
 }
 if (buttons) {
   await step('buttons OK then Back change the screen', async () => {
@@ -111,6 +120,21 @@ if (buttons) {
     const restored = lastFrame.filter((b, i) => b !== before[i]).length;
     if (!changed) throw new Error('screen did not change after OK');
     return `changed after OK; ${restored} bytes differ after Back (animations may differ)`;
+  });
+}
+if (longPress) {
+  await step('long press Up on the desktop locks it', async () => {
+    if (await rpc.appLocked()) throw new Error('an app is open; return to the desktop first');
+    const wasLocked = await rpc.desktopLocked();
+    if (wasLocked) await rpc.desktopUnlock();
+    await sleep(500);
+    if (await rpc.desktopLocked()) throw new Error('could not unlock first');
+    await rpc.press('up', true);
+    await sleep(1000);
+    const locked = await rpc.desktopLocked();
+    if (!wasLocked) await rpc.desktopUnlock();  // leave the device as we found it
+    if (!locked) throw new Error('desktop not locked after the long press');
+    return `locked by the long press${wasLocked ? ' (left locked, as before)' : '; unlocked again'}`;
   });
 }
 conn.close();
