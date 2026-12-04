@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flipper TV view</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; cursor: none; }
+  #screen { image-rendering: pixelated; image-rendering: crisp-edges; background: #ff8200; transition: filter .3s; }
+  #screen.stale { filter: grayscale(.8) brightness(.5); }
+  #screen.dim { filter: brightness(.45) saturate(.6); }
+  #note {
+    position: fixed; left: 0; right: 0; bottom: 4vh; text-align: center; color: #aaa;
+    font: 2.2vh -apple-system, system-ui, sans-serif; transition: opacity 1s;
+  }
+  #note.gone { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="128" height="64"></canvas>
+<div id="note">Waiting for the remote page…</div>
+<script type="module" src="js/tv.js"></script>
+</body>
+</html>

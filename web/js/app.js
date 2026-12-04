@@ -58,12 +58,13 @@ conn.addEventListener('status', (e) => {
   pill('pill-flipper', !!s.flipper);
   pill('pill-rpc', !!(s.flipper && s.rpc));
   $('screen').classList.toggle('stale', !(s.flipper && s.rpc));
+  tvState();
   $('takeover').hidden = !conn.takenOver;
   if (conn.takenOver) message('another client took over the connection');
   else if (!s.flipper) message('Flipper not connected');
 });
 
-rpc.addEventListener('frame', (e) => screen.draw(e.detail));
+rpc.addEventListener('frame', (e) => { screen.draw(e.detail); tv.postMessage({ type: 'frame', data: e.detail }); });
 rpc.addEventListener('session', async () => {
   message('');
   try {
@@ -90,7 +91,10 @@ function send(key, type) {
 }
 function keyDown(key) {
   if (held[key]) return;
-  $('screen').classList.remove('bl-off');  // any key lights the Flipper's backlight
+  if ($('screen').classList.contains('bl-off')) {
+    $('screen').classList.remove('bl-off');  // any key lights the Flipper's backlight
+    tvState();
+  }
   if (neon) keyGate = stopNeon(true);
   if (locked && $('auto-unlock').checked) keyGate = keyGate.then(() => unlock(true));
   send(key, 'press');
@@ -116,6 +120,7 @@ document.querySelectorAll('.b').forEach((b) => {
   b.addEventListener('pointercancel', () => keyUp(key));
 });
 
+const KEYS = ['up', 'down', 'left', 'right', 'ok', 'back'];
 const KEYMAP = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', ' ': 'ok', Backspace: 'back', Escape: 'back',
@@ -149,6 +154,7 @@ function showLock(v) {
   p.textContent = v ? 'locked' : 'unlocked';
   pill('pill-lock', !v);
   $('unlock').hidden = v !== true;
+  tvState();
 }
 
 async function watchLock() {
@@ -184,6 +190,28 @@ rpc.addEventListener('down', () => { clearInterval(lockPoll); lockPoll = null; s
 $('unlock').addEventListener('click', () => unlock());
 $('auto-unlock').checked = localStorage.getItem(AUTO_UNLOCK) === '1';
 $('auto-unlock').addEventListener('change', (e) => localStorage.setItem(AUTO_UNLOCK, e.target.checked ? '1' : '0'));
+
+// ------------------------------------------------------------- TV view ----
+// tv.html shows only the screen, for casting a browser tab to a TV. It gets frames from this page over a
+// BroadcastChannel (no second backend connection, which would take over this one) and may send keys back.
+const tv = new BroadcastChannel('fwr-tv');
+function tvState() {
+  const s = conn.status;
+  tv.postMessage({
+    type: 'state', live: !!(s.flipper && s.rpc), locked, name: deviceName,
+    dim: $('screen').classList.contains('bl-off'),
+  });
+}
+tv.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'hello') {
+    tvState();
+    if (screen.frame) tv.postMessage({ type: 'frame', data: screen.frame });
+  } else if (m.type === 'key' && KEYS.includes(m.key)) {
+    if (m.down) keyDown(m.key); else keyUp(m.key);
+  }
+});
+$('tv').addEventListener('click', () => window.open('tv.html', 'fwr-tv'));
 
 $('png').addEventListener('click', async () => {
   if (!screen.frame) return;
@@ -456,6 +484,7 @@ async function setBacklight(on) {
     const out = await runCli(`led bl ${on ? 255 : 0}`);
     if (out.trim()) throw new Error(out.trim());
     $('screen').classList.toggle('bl-off', !on);
+    tvState();
     ledStatus(on ? 'backlight on' : 'backlight off');
   } catch (err) {
     ledStatus(`backlight: ${err.message}`);
@@ -588,6 +617,7 @@ async function loadDevice() {
     const [info, proto] = [await rpc.deviceInfo(), await rpc.protobufVersion()];
     deviceName = info.hardware_name || 'Flipper';
     $('name').textContent = deviceName;
+    tvState();
     document.title = `${deviceName} Remote`;
     const body = $('d-table').tBodies[0];
     body.replaceChildren();
