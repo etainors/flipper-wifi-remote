@@ -1,0 +1,22 @@
+# Build outputs
+.pio/
+build/
+dist/
+*.fap
+*.elf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local secrets (Wi-Fi credentials, passwords) — never commit
+secrets.h
+*.secrets.*
+.env
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,323 @@
+# Architecture / 架構
+
+> Draft. Items marked **[verify]** are assumptions that must be confirmed on real hardware.
+>
+> 草稿。標記 **[verify]** 的項目是尚待實機確認的假設。
+
+## 1. Goals / 目標
+
+- Remote-control a Flipper Zero from a browser while the Wi-Fi board is plugged into its GPIO header and
+  **neither device is connected to a computer by USB**.
+- Keep almost all feature logic in **one web app**, so new features are added by editing the web app only,
+  not the firmware.
+- Support two backends with the same web app: the **Wi-Fi board** and a **desktop USB bridge**.
+- Update the web app and the firmware over Wi-Fi after the first flash.
+
+---
+
+- Wi-Fi 板插在 Flipper 的 GPIO 上、**兩者都不用 USB 接電腦**時，可以用瀏覽器遙控 Flipper Zero。
+- 幾乎所有功能邏輯都放在**同一份網頁**裡，新增功能只改網頁，不改韌體。
+- 同一份網頁支援兩種後端：**Wi-Fi 板**與**桌面 USB 橋接程式**。
+- 第一次燒錄之後，網頁與韌體都能透過 Wi-Fi 更新。
+
+### Non-goals / 不做的事
+
+- Wireless attack or sniffing features. Use dedicated firmware for that (see §8, dual boot).
+- Access from outside the local network (no cloud relay, no port forwarding guidance).
+
+---
+
+- 無線攻擊或監聽功能。這些交給專門的韌體（見 §8 雙開機）。
+- 從區網外連入（不做雲端中繼，也不提供連接埠轉發教學）。
+
+## 2. Overview / 總覽
+
+```
+                     ┌──────────────────────── Browser / 瀏覽器 ────────────────────────┐
+                     │  Web app: UI + protobuf codec + RPC client + feature modules      │
+                     └──────────────┬───────────────────────────────┬────────────────────┘
+                        WebSocket (raw RPC bytes)          WebSocket (raw RPC bytes)
+                                    │                               │
+          ┌─────────────────────────▼──────────┐   ┌────────────────▼─────────────────┐
+          │ Wi-Fi board firmware (ESP32-S2)     │   │ Desktop bridge (Python)           │
+          │ Wi-Fi, HTTP, WebSocket, auth, OTA   │   │ HTTP, WebSocket, USB serial       │
+          │ Expansion protocol client           │   │ RPC session + CLI passthrough     │
+          └─────────────────────────┬──────────┘   └────────────────┬─────────────────┘
+                 UART (GPIO 13/14), Expansion frames          USB CDC serial
+                                    │                               │
+                     ┌──────────────▼───────────────────────────────▼────────────────────┐
+                     │ Flipper Zero (official firmware): RPC service                     │
+                     │   + optional helper FAP on SD card (CLI runner, LED/vibration)     │
+                     └───────────────────────────────────────────────────────────────────┘
+```
+
+**Key principle: thin backends.** Both backends only move RPC bytes between the browser and the Flipper,
+plus a few things that cannot live in a browser (Wi-Fi, authentication, firmware update, USB access).
+Encoding and decoding protobuf, screen rendering, button handling, file operations and every feature are
+implemented in the web app.
+
+**核心原則：後端越薄越好。** 兩種後端都只負責在瀏覽器和 Flipper 之間搬運 RPC 位元組，再加上瀏覽器做不到的幾件事
+（Wi-Fi、身分驗證、韌體更新、USB 存取）。protobuf 編解碼、畫面繪製、按鍵處理、檔案操作和所有功能都在網頁裡實作。
+
+## 3. Components / 元件
+
+### 3.1 Web app (`web/`) / 網頁
+
+- Plain HTML/CSS/JS, no framework and no build step required. Served gzip-compressed.
+- A **hand-written minimal protobuf codec** covering only the RPC messages in use (keeps the size small;
+  a full protobuf library is not needed).
+- An **RPC client**: command IDs, `has_next` multi-part responses, request timeouts, and a single queue so
+  that commands are not interleaved.
+- **Feature modules** built on the client: screen mirror, buttons (short/long press), storage browser,
+  app launcher, generic CLI console, LED/vibration.
+- **Capability detection**: on connect, the backend reports what it supports (e.g. `cli: native`,
+  `cli: helper`, `ota`), and the UI hides or adapts features accordingly.
+
+---
+
+- 純 HTML/CSS/JS，不用框架，也不需要建置步驟。以 gzip 壓縮後提供。
+- **手寫的精簡 protobuf 編解碼器**，只涵蓋用到的 RPC 訊息（保持檔案小，不需要完整的 protobuf 函式庫）。
+- **RPC 用戶端**：command ID、`has_next` 多段回應、請求逾時，以及單一佇列避免指令交錯。
+- 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED／震動。
+- **能力偵測**：連線時由後端回報支援哪些功能（例如 `cli: native`、`cli: helper`、`ota`），介面依此隱藏或調整功能。
+
+### 3.2 Wire format between browser and backend / 瀏覽器與後端之間的格式
+
+- One WebSocket per browser session.
+- **Binary messages** carry raw RPC bytes exactly as the Flipper sends and receives them
+  (varint length-delimited `PB_Main`). Backends do not parse them, except for the minimum needed to
+  enforce single-client access.
+- **Text messages** carry a small JSON control channel: `hello` (capabilities, backend type, versions),
+  `auth`, `status` (Flipper connected / disconnected), and backend-specific operations such as `cli`
+  (desktop only) and `ota`.
+
+---
+
+- 每個瀏覽器工作階段一條 WebSocket。
+- **二進位訊息**承載原始 RPC 位元組，與 Flipper 收發的格式完全相同（以 varint 標示長度的 `PB_Main`）。
+  後端不解析內容，只在必要時做最低限度的處理，以確保同時只有一個用戶端。
+- **文字訊息**是精簡的 JSON 控制通道：`hello`（能力、後端類型、版本）、`auth`、`status`（Flipper 連線／斷線），
+  以及後端專屬的操作，例如 `cli`（僅桌面版）與 `ota`。
+
+### 3.3 Wi-Fi board firmware (`firmware/`) / Wi-Fi 板韌體
+
+Target: official Flipper Zero Wi-Fi Dev Board v1 (ESP32-S2-WROVER, 4 MB flash, 2 MB PSRAM).
+Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
+
+目標硬體：官方 Flipper Zero Wi-Fi Dev Board v1（ESP32-S2-WROVER，4 MB flash、2 MB PSRAM）。
+開發框架：PlatformIO 上的 Arduino（需要時直接呼叫 ESP-IDF API）。
+
+| Module / 模組 | Responsibility / 職責 |
+|---|---|
+| Wi-Fi | Station mode; falls back to a setup access point when no saved network works. / Station 模式；沒有可用的已存網路時改開設定用熱點。 |
+| Discovery / 探索 | mDNS hostname (e.g. `flipper.local`). / mDNS 主機名稱。 |
+| HTTP | Serves the gzip web app from the asset partition; default port 80 (configurable). / 從資源分割區提供 gzip 網頁；預設 80 埠（可設定）。 |
+| WebSocket | Bridges binary RPC bytes and JSON control messages. / 轉送二進位 RPC 與 JSON 控制訊息。 |
+| Expansion client / Expansion 用戶端 | Implements the Expansion Module protocol (§4). / 實作 Expansion Module 協定（§4）。 |
+| Auth / 驗證 | Password login, session token, single active controller. / 密碼登入、session token、同時只允許一個控制者。 |
+| OTA | Firmware A/B update and web asset upload (§6). / 韌體 A/B 更新與網頁資源上傳（§6）。 |
+| Boot switch / 開機切換 | Optional switch to another firmware slot (§8). / 可選：切換到另一個韌體槽（§8）。 |
+
+### 3.4 Desktop bridge (`bridge/`) / 桌面橋接程式
+
+- Python, standard library plus `pyserial` (or raw POSIX serial).
+- Opens the Flipper's USB serial port, starts an RPC session (`start_rpc_session`), and exposes the same
+  HTTP + WebSocket interface as the firmware.
+- Because the USB port also offers the text CLI, the bridge provides **native CLI passthrough**: it
+  temporarily leaves the RPC session, runs the command line, collects the output, and re-enters RPC.
+  The screen stream pauses briefly during this switch.
+- Used for development (fast iteration without flashing) and as a USB alternative to the Wi-Fi board.
+
+---
+
+- Python，標準函式庫加上 `pyserial`（或直接使用 POSIX 序列埠）。
+- 開啟 Flipper 的 USB 序列埠，啟動 RPC 工作階段（`start_rpc_session`），並提供與韌體相同的 HTTP + WebSocket 介面。
+- USB 序列埠同時提供文字 CLI，所以橋接程式支援**原生 CLI 轉送**：暫時離開 RPC 工作階段、執行指令、收集輸出，
+  再回到 RPC。切換期間畫面串流會短暫停頓。
+- 用途：開發時快速迭代（不需燒錄），也可當作 Wi-Fi 板以外的 USB 用法。
+
+### 3.5 Helper FAP (`helper-fap/`) / 輔助 App
+
+The Expansion RPC session has **no text CLI**, and RPC has no commands for the RGB LED or the vibration
+motor. A small Flipper app fills the gap.
+
+Expansion 的 RPC 工作階段**沒有文字 CLI**，RPC 也沒有控制 RGB LED 或震動馬達的指令。由一個小型 Flipper App 補足。
+
+- Installed on the SD card; launched by the web app through RPC **app start** with an argument string,
+  e.g. `cli "led r 255"`. Before launching, the web app checks RPC **app lock status**; if another app is
+  running, the UI asks the user to return to the desktop.
+- **Generic CLI runner:** opens the system CLI command registry (`furi_record_open(RECORD_CLI)`), creates a
+  pipe (`pipe_alloc`) and a private shell (`cli_shell_alloc`), feeds the command line, and returns the output
+  to the web app via RPC **app data exchange**. All of these are public in the official SDK (API 88.x).
+- Creates **no view port**, so the screen keeps showing the desktop while it runs.
+- Long-running effects (e.g. a color cycle) keep the app running until the web app sends a stop message or
+  RPC **app exit**.
+- The FAP itself can be updated from the web app through RPC storage writes, without reflashing the board.
+
+**[verify]**
+- Which CLI commands refuse to run while an app (the helper itself) holds the loader lock.
+- Whether an LED color set by the helper persists after the helper exits.
+- Whether RPC app start works while the desktop is keypad-locked.
+- Visible side effects (flicker, sounds) when the helper starts and exits.
+
+If a needed command is refused, the helper implements that function directly through the notification
+service instead of the CLI.
+
+---
+
+- 安裝在 SD 卡上；網頁透過 RPC **app start** 帶參數字串啟動它，例如 `cli "led r 255"`。啟動前網頁先查
+  RPC **app lock status**，若有其他 App 在執行，介面會請使用者回到主畫面。
+- **通用 CLI 執行器：** 開啟系統 CLI 指令表（`furi_record_open(RECORD_CLI)`），建立 pipe（`pipe_alloc`）與
+  私有 shell（`cli_shell_alloc`），送入指令並透過 RPC **app data exchange** 把輸出傳回網頁。這些在官方 SDK
+  （API 88.x）中都是公開的。
+- **不建立 view port**，執行時螢幕仍顯示主畫面。
+- 持續性的效果（例如彩色循環）會讓 App 保持執行，直到網頁送出停止訊息或 RPC **app exit**。
+- 輔助 App 本身可由網頁透過 RPC 寫檔更新，不需重燒 Wi-Fi 板。
+
+**[verify]**
+- 哪些 CLI 指令在有 App（也就是輔助 App 自己）佔用 loader 時會拒絕執行。
+- 輔助 App 設定的 LED 顏色在 App 結束後是否維持。
+- 主畫面處於按鍵鎖定時，RPC app start 能否執行。
+- 輔助 App 啟動與結束時是否有可見的副作用（閃爍、聲音）。
+
+若需要的指令被拒絕，輔助 App 改用通知服務直接實作該功能，不經過 CLI。
+
+### 3.6 Generic CLI, unified / 統一的通用 CLI
+
+The web app calls one function, `cli(line) → output`. The backend decides how:
+
+網頁只呼叫一個函式 `cli(line) → output`，由後端決定執行方式：
+
+| Backend / 後端 | Path / 路徑 | Constraint / 限制 |
+|---|---|---|
+| Desktop bridge / 桌面橋接 | Native USB CLI / 原生 USB CLI | Screen pauses briefly. / 畫面短暫停頓。 |
+| Wi-Fi board / Wi-Fi 板 | Helper FAP | Only when no other app is running. / 只能在沒有其他 App 執行時。 |
+
+New CLI-based features are therefore added in the web app only.
+
+因此新增以 CLI 為基礎的功能時，只需要改網頁。
+
+## 4. Expansion Module protocol / Expansion Module 協定
+
+Summary of the official protocol (firmware 1.5.x, `applications/services/expansion/`):
+
+官方協定摘要（韌體 1.5.x，`applications/services/expansion/`）：
+
+- UART on GPIO 13 (TX) / 14 (RX) when **Settings → Expansion Modules → Listen UART = USART**.
+  / 在 **Settings → Expansion Modules → Listen UART = USART** 時使用 GPIO 13（TX）/ 14（RX）。
+- Frame = 1-byte type + contents + 1-byte XOR checksum. Types: Heartbeat (1), Status (2), BaudRate (3),
+  Control (4), Data (5). / Frame 由 1 byte 類型、內容、1 byte XOR 校驗組成。
+- Data frames carry at most **64 bytes**. **Every frame must be answered by a Status frame**
+  (stop-and-wait). / Data frame 最多 **64 bytes**，**每個 frame 都要以 Status frame 回應**（停等式）。
+- Inactivity timeout **250 ms** (heartbeats keep the link alive); **25 ms** dead time after a baud change.
+  / 閒置逾時 **250 ms**（靠 heartbeat 維持）；換速率後有 **25 ms** 靜止期。
+- Handshake: module pulls RX low → Flipper sends Heartbeat → module sends BaudRate (at 9600) → Status OK →
+  both switch baud → module sends Control `StartRpc` → Data frames carry the RPC byte stream.
+  / 握手：模組拉低 RX → Flipper 送 Heartbeat → 模組以 9600 送 BaudRate → Status OK → 雙方換速率 →
+  模組送 Control `StartRpc` → 之後 Data frame 承載 RPC 位元組流。
+
+The expansion service only listens while no app has taken over the UART (e.g. GPIO tools). When such an app
+runs, the link drops and the firmware must reconnect afterwards.
+
+只有在沒有 App 佔用 UART（例如 GPIO 工具）時，Expansion 服務才會監聽。這類 App 執行時連線會中斷，之後韌體要自動重連。
+
+**[verify]** Highest stable baud rate, and real throughput with stop-and-wait framing. A screen frame is
+1024 bytes (≈ 17 data frames), so the achievable screen refresh rate must be measured.
+
+**[verify]** 最高穩定速率，以及停等式 frame 的實際吞吐量。一張畫面 1024 bytes（約 17 個 data frame），
+可達到的畫面更新率需要實測。
+
+## 5. RPC subset / 使用的 RPC 子集
+
+Initial set (from the official `flipperzero-protobuf` definitions):
+
+初始集合（取自官方 `flipperzero-protobuf` 定義）：
+
+| Area / 類別 | Messages / 訊息 |
+|---|---|
+| System | ping, device info, reboot |
+| GUI | start/stop screen stream, screen frame, send input event |
+| Storage | list, read, write, stat, delete, mkdir |
+| App | start, lock status, exit, data exchange |
+
+The protobuf definitions are pinned to the version matching the supported Flipper firmware.
+
+protobuf 定義會鎖定在與支援的 Flipper 韌體相符的版本。
+
+## 6. Flash layout and updates / Flash 配置與更新
+
+4 MB flash, planned partition table (sizes to be confirmed after the first real build):
+
+4 MB flash，預計分割表（大小在第一次實際編譯後確認）：
+
+| Partition / 分割區 | Size / 大小 | Content / 內容 |
+|---|---|---|
+| bootloader, partition table, nvs, otadata | 64 KB | System / 系統 |
+| `web_a` | 1088 KB | Remote firmware, slot A / 遙控韌體 A 槽 |
+| `web_b` | 1088 KB | Remote firmware, slot B / 遙控韌體 B 槽 |
+| `other` | 1536 KB | Optional second firmware (§8) / 可選的第二個韌體（§8） |
+| `assets` | 320 KB | Web app files (LittleFS) / 網頁檔案（LittleFS） |
+
+App partitions are 64 KB aligned; the total is exactly 4096 KB.
+
+App 分割區以 64 KB 對齊，總和剛好 4096 KB。
+
+- **Firmware OTA (A/B):** the new image is written to the inactive slot, verified, then the boot partition
+  is switched. ESP-IDF rollback reverts to the previous slot if the new image does not confirm itself as
+  healthy (e.g. cannot join Wi-Fi).
+- **Web asset upload:** replaces files in `assets` only; no reboot needed.
+- **First flash** requires USB (BOOT button). Every later update goes over Wi-Fi.
+- If `assets` is ever too small, the web app can be stored on the Flipper's SD card and read through RPC
+  storage (slower first load, then cached by the browser).
+
+---
+
+- **韌體 OTA（A/B）：** 新映像寫入沒在執行的槽，驗證後才切換開機分割區。若新映像沒有回報自己正常
+  （例如連不上 Wi-Fi），ESP-IDF 的 rollback 會退回原本的槽。
+- **網頁資源上傳：** 只替換 `assets` 裡的檔案，不需重開機。
+- **第一次燒錄**需要 USB（按 BOOT 鈕），之後所有更新都走 Wi-Fi。
+- 若 `assets` 不夠用，網頁可以改放在 Flipper 的 SD 卡上，透過 RPC 讀取（第一次載入較慢，之後由瀏覽器快取）。
+
+## 7. Security / 安全性
+
+Generic RPC plus generic CLI means **full control of the Flipper**, including deleting files.
+
+通用 RPC 加通用 CLI 等於**完全控制 Flipper**，包括刪除檔案。
+
+- Password required on the Wi-Fi board; no default password — set during first setup.
+  / Wi-Fi 板必須設定密碼；沒有預設密碼，在初次設定時設定。
+- The WebSocket only opens after login (session token); one active controller at a time.
+  / 登入（session token）後才開啟 WebSocket；同時只允許一個控制者。
+- The setup access point is protected by a password and only appears when no saved network works.
+  / 設定用熱點有密碼保護，只在沒有可用的已存網路時出現。
+- OTA and asset uploads require the same login. / OTA 與資源上傳需要同樣的登入。
+- No TLS on the local network (an ESP32-S2 limitation in practice); intended for trusted home networks only.
+  / 區網內不使用 TLS（實務上 ESP32-S2 的限制）；僅適用於可信任的家用網路。
+- The desktop bridge binds to `127.0.0.1` by default. / 桌面橋接程式預設只綁定 `127.0.0.1`。
+
+## 8. Dual boot with another firmware (optional) / 與其他韌體雙開機（可選）
+
+The board has one radio. Wi-Fi tools that use promiscuous mode drop the station connection, so the remote and
+such tools cannot run at the same time. Instead of merging them, the `other` slot can hold a separate firmware:
+
+板子只有一顆無線晶片。使用混雜模式的 Wi-Fi 工具會中斷 station 連線，因此遙控和這類工具無法同時運作。與其合併，
+不如把另一個韌體放在 `other` 槽：
+
+- Remote → other: a button in the web app sets the boot partition and reboots.
+  / 遙控 → 其他韌體：網頁上的按鈕設定開機分割區並重開。
+- Other → remote: hold the board's BOOT button during reset, or a small patch adding a boot-switch command to
+  the other firmware. **[verify]** which approach is reliable.
+  / 其他韌體 → 遙控：重開時按住板子的 BOOT 鈕，或在另一個韌體加一個切換開機的小指令。**[verify]** 哪種方式可靠。
+
+## 9. Known limitations / 已知限制
+
+- Wi-Fi board + Flipper power draw: roughly 70–120 mA average while connected **[verify]**; this shortens
+  battery life noticeably.
+  / Wi-Fi 板加 Flipper 的耗電：連線時平均約 70–120 mA **[verify]**，會明顯縮短電池續航。
+- Whether GPIO power stays on while the Flipper is idle on the desktop **[verify]** (the Control frame can
+  enable OTG 5 V if needed).
+  / Flipper 停在主畫面時 GPIO 是否持續供電 **[verify]**（必要時可用 Control frame 開啟 OTG 5 V）。
+- Helper-based features (CLI, LED, vibration) only work when no other app is running.
+  / 透過輔助 App 的功能（CLI、LED、震動）只能在沒有其他 App 執行時使用。
+- Screen refresh rate is limited by UART throughput (§4).
+  / 畫面更新率受 UART 吞吐量限制（§4）。
