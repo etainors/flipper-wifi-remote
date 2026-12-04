@@ -1,0 +1,12 @@
+App(
+    appid="fwr_helper",
+    name="Remote Helper",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="fwr_helper_app",
+    requires=["cli", "notification", "dialogs"],
+    stack_size=2 * 1024,
+    fap_category="Tools",
+    fap_version="1.0",
+    fap_description="Runs CLI commands for flipper-wifi-remote; started by the web app over RPC",
+    sources=["fwr_helper.c"],
+)
