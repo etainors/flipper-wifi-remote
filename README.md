@@ -41,11 +41,14 @@ python3 bridge/flipper_bridge.py            # then open http://127.0.0.1:8080/
 
 Options: `--http-port`, `--bind` (default `127.0.0.1`), `--port <serial device>`.
 The page mirrors the screen, sends buttons (click or keyboard; hold 0.5 s for a long press), browses, downloads
-and uploads files, runs CLI commands and reboots the Flipper. Only one browser controls the Flipper at a time;
+and uploads files, runs CLI commands and reboots the Flipper. It shows whether the keypad is locked and can
+unlock it. **TV view** opens the screen alone in a tab; cast that tab to a TV with Chrome (right-click →
+Cast…). Only one browser controls the Flipper at a time;
 a newer one takes over and the older one shows a **Take control** button.
 
 選項：`--http-port`、`--bind`（預設 `127.0.0.1`）、`--port <序列埠裝置>`。
-網頁可以鏡像畫面、送按鍵（滑鼠或鍵盤；按住 0.5 秒為長按）、瀏覽／下載／上傳檔案、執行 CLI 指令、重開機。
+網頁可以鏡像畫面、送按鍵（滑鼠或鍵盤；按住 0.5 秒為長按）、瀏覽／下載／上傳檔案、執行 CLI 指令、重開機，
+也會顯示按鍵是否鎖定並可解鎖。**TV view** 會在分頁裡只顯示螢幕，用 Chrome 把該分頁投放到電視（右鍵 → 投放…）。
 同時只有一個瀏覽器能控制 Flipper；新的連線會接手，舊的頁面會顯示 **Take control** 按鈕。
 
 ### Helper mode / 輔助模式

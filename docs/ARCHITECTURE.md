@@ -70,7 +70,12 @@ implemented in the web app.
   that commands are not interleaved.
 - **Feature modules** built on the client: screen mirror, buttons (short/long press), storage browser,
   app launcher, generic CLI console, LED (colors, rainbow neon, backlight)/vibration, dolphin mood
-  (reads and rewrites `/int/.dolphin.state`, then reboots).
+  (reads and rewrites `/int/.dolphin.state`, then reboots), keypad lock state with an **Unlock** button and
+  an optional "unlock before keys" toggle (off by default), and a **TV view** (below).
+- **TV view** (`tv.html`): the screen alone, black around it, at the largest whole-number scale, meant to be
+  cast to a TV with Chrome's built-in *Cast tab* (right-click → Cast…). It receives frames from the remote
+  page through a `BroadcastChannel` instead of opening its own backend connection (a second connection
+  would take over the first), and passes keyboard keys back. The casting browser has to stay open.
 - **Capability detection**: on connect, the backend reports what it supports (e.g. `cli: native`,
   `cli: helper`, `ota`), and the UI hides or adapts features accordingly.
 
@@ -79,7 +84,8 @@ implemented in the web app.
 - 純 HTML/CSS/JS，不用框架，也不需要建置步驟。以 gzip 壓縮後提供。
 - **手寫的精簡 protobuf 編解碼器**，只涵蓋用到的 RPC 訊息（保持檔案小，不需要完整的 protobuf 函式庫）。
 - **RPC 用戶端**：command ID、`has_next` 多段回應、請求逾時，以及單一佇列避免指令交錯。
-- 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED（顏色、七彩霓虹、背光）／震動、海豚難過值（讀寫 `/int/.dolphin.state` 後重開機）。
+- 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED（顏色、七彩霓虹、背光）／震動、海豚難過值（讀寫 `/int/.dolphin.state` 後重開機）、按鍵鎖狀態與 **Unlock** 按鈕、可選的「按鍵前先解鎖」（預設關閉），以及 **TV view**（見下）。
+- **TV view**（`tv.html`）：只顯示螢幕，四周黑底，以最大整數倍放大，用 Chrome 內建的「投放分頁」（右鍵 → 投放…）投到電視。畫面經 `BroadcastChannel` 從遙控頁取得，不另開後端連線（第二條連線會接手第一條），鍵盤按鍵也會傳回遙控頁。投放期間瀏覽器要保持開著。
 - **能力偵測**：連線時由後端回報支援哪些功能（例如 `cli: native`、`cli: helper`、`ota`），介面依此隱藏或調整功能。
 
 ### 3.2 Wire format between browser and backend / 瀏覽器與後端之間的格式
@@ -326,6 +332,7 @@ Initial set (from the official `flipperzero-protobuf` definitions):
 | GUI | start/stop screen stream, screen frame, send input event |
 | Storage | list, read, write, stat, delete, mkdir |
 | App | start, lock status, exit, data exchange |
+| Desktop | is locked, unlock, status subscribe (lock state pushed) |
 
 The protobuf definitions are pinned to the version matching the supported Flipper firmware
 (see [PROTOCOL.md](PROTOCOL.md)).
@@ -401,7 +408,25 @@ such tools cannot run at the same time. Instead of merging them, the `other` slo
   the other firmware. **[verify]** which approach is reliable.
   / 其他韌體 → 遙控：重開時按住板子的 BOOT 鈕，或在另一個韌體加一個切換開機的小指令。**[verify]** 哪種方式可靠。
 
-## 9. Known limitations / 已知限制
+## 9. Casting to a TV / 投放到電視
+
+Three ways to show the screen on a Google Cast device were compared:
+
+| Way | Verdict |
+|---|---|
+| **TV view + Chrome "Cast tab"** | Chosen. No SDK, no registration, works with both backends; Chrome encodes the tab as video, so the sending computer stays on. Verified on a real Cast device. |
+| Cast Web Sender SDK + Default Media Receiver | Not practical. The SDK needs a secure context (HTTPS or localhost), which the board's `http://` page is not. The receiver plays HLS/DASH/MP4/WebM or still images, not MJPEG or raw frames; neither the board nor the standard-library bridge can encode video, and reloading still images is slow and flickers. |
+| Custom receiver app | Not done. Needs a paid Cast developer registration and an HTTPS-hosted receiver; an HTTPS page cannot open `ws://` to the board (mixed content), so frames would have to be relayed by a sender page, which again needs a secure context. |
+
+比較了三種把畫面顯示到 Google Cast 裝置的方法：
+
+| 方式 | 結論 |
+|---|---|
+| **TV view＋Chrome「投放分頁」** | 採用。不需 SDK、不需註冊，兩種後端都能用；由 Chrome 把分頁編成影片，所以送出端電腦要開著。已在實際的 Cast 裝置上驗證。 |
+| Cast Web Sender SDK＋預設媒體接收器 | 不實際。SDK 需要安全環境（HTTPS 或 localhost），板子的 `http://` 頁面不符合。接收器只播 HLS/DASH/MP4/WebM 或靜態圖片，不支援 MJPEG 或原始畫面；板子和只用標準函式庫的橋接程式都無法編碼影片，一直換靜態圖片又慢又會閃。 |
+| 自訂接收器 App | 不做。需要付費的 Cast 開發者註冊與 HTTPS 託管的接收器；HTTPS 頁面不能開 `ws://` 連到板子（混合內容），畫面只能由送出端頁面轉送，而那又需要安全環境。 |
+
+## 10. Known limitations / 已知限制
 
 - Wi-Fi board + Flipper power draw: roughly 70–120 mA average while connected **[verify]**; this shortens
   battery life noticeably.

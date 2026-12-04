@@ -63,6 +63,8 @@ Phase column: the phase in which the web app starts using the field (see [ROADMA
 | 65 | `app_data_exchange_request` | `PB_App.DataExchangeRequest` | 2 (both directions / 雙向) |
 | 66 | `desktop_is_locked_request` | `PB_Desktop.IsLockedRequest` | 2 |
 | 67 | `desktop_unlock_request` | `PB_Desktop.UnlockRequest` | 2 |
+| 68 / 69 | `desktop_status_subscribe_request` / `_unsubscribe_request` | `PB_Desktop.Status(Un)SubscribeRequest` | extra / 加值 |
+| 70 | `desktop_status` | `PB_Desktop.Status` (pushed with command id 0 / 以 command id 0 主動推送) | extra / 加值 |
 
 **Sub-messages / 子訊息**
 
@@ -84,6 +86,19 @@ Phase column: the phase in which the web app starts using the field (see [ROADMA
 | `PB_App.LockStatusResponse` | 1 `locked` bool |
 | `PB_App.AppStateResponse` | 1 `state` enum: `APP_CLOSED`=0, `APP_STARTED`=1 |
 | `PB_App.DataExchangeRequest` | 1 `data` bytes |
+| `PB_Desktop.Status` | 1 `locked` bool (`false` is the proto3 default, so an unlock arrives as an empty message / `false` 是 proto3 預設值，所以解鎖通知是空訊息) |
+
+**Keypad lock / 按鍵鎖.** `desktop_is_locked_request` answers `OK` when the desktop is locked and `ERROR`
+when it is not. After `desktop_status_subscribe_request` the Flipper pushes `desktop_status` on every lock
+and unlock (measured: 80–220 ms after the locking key, about 100 ms after an unlock). The subscription
+belongs to the RPC session, so the web app subscribes again whenever a new session starts.
+`desktop_unlock_request` unlocks without asking for a PIN. Without it, Back pressed three times within
+about a second unlocks too, as on the device.
+
+`desktop_is_locked_request` 在鎖定時回 `OK`、未鎖定時回 `ERROR`。送出 `desktop_status_subscribe_request`
+後，每次上鎖與解鎖 Flipper 都會主動推送 `desktop_status`（實測：上鎖按鍵後 80–220 ms、解鎖後約 100 ms）。
+訂閱跟著 RPC 工作階段，所以每次新工作階段開始時網頁都會重新訂閱。`desktop_unlock_request` 直接解鎖、不問
+PIN；沒有這個指令時，跟實機一樣在約一秒內按三次 Back 也能解鎖。
 
 **`PB.CommandStatus`** values are copied in full into `proto.js` so that error names can be shown.
 

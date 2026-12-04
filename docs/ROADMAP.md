@@ -144,6 +144,23 @@ with login and remote use while the saved network is down, and rejoining it once
 清除 NVS 的板子用手機完成首次設定、進遙控頁前先要求登入、網路掃描、切到熱點模式再切回家用網路、兩個用戶端
 互相接手、登出、密碼錯誤節流、已存網路斷線時在設定熱點登入遙控，以及網路恢復後自動連回。
 
+## Extras before Phase 5 / 第 5 階段前的加值功能
+
+- Keypad lock: state pushed by the Flipper (desktop status subscription), **Unlock** (RPC, Back x3 as a
+  fallback), optional unlock before key presses. Checked on a real device over the Wi-Fi board
+  (`web/test/lock_live.mjs`, both unlock paths).
+- TV view for casting the screen with Chrome's *Cast tab*; checked on a real Cast device. Other casting
+  ways are compared in [ARCHITECTURE.md](ARCHITECTURE.md) §9.
+- `web/test/dev_proxy.mjs`: try web changes against the board without flashing.
+
+---
+
+- 按鍵鎖：由 Flipper 主動推送狀態（訂閱 desktop status）、**Unlock**（RPC，退而求其次用 Back×3）、可選的按鍵前
+  自動解鎖。已經由 Wi-Fi 板在實機驗證（`web/test/lock_live.mjs`，兩種解鎖方式）。
+- 用 Chrome「投放分頁」投放畫面的 TV view；已在實際 Cast 裝置上驗證。其他投放方式的比較見
+  [ARCHITECTURE.md](ARCHITECTURE.md) §9。
+- `web/test/dev_proxy.mjs`：不必燒錄就能拿板子試網頁修改。
+
 ## Phase 5 — Updates over Wi-Fi / 透過 Wi-Fi 更新
 
 - Firmware OTA into the inactive A/B slot, with rollback.
