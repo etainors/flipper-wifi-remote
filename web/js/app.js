@@ -64,7 +64,7 @@ conn.addEventListener('status', (e) => {
   else if (!s.flipper) message('Flipper not connected');
 });
 
-rpc.addEventListener('frame', (e) => { screen.draw(e.detail); tv.postMessage({ type: 'frame', data: e.detail }); });
+rpc.addEventListener('frame', (e) => { screen.draw(e.detail); tvSend({ type: 'frame', data: e.detail }); });
 rpc.addEventListener('session', async () => {
   message('');
   try {
@@ -192,26 +192,74 @@ $('auto-unlock').checked = localStorage.getItem(AUTO_UNLOCK) === '1';
 $('auto-unlock').addEventListener('change', (e) => localStorage.setItem(AUTO_UNLOCK, e.target.checked ? '1' : '0'));
 
 // ------------------------------------------------------------- TV view ----
-// tv.html shows only the screen, for casting a browser tab to a TV. It gets frames from this page over a
-// BroadcastChannel (no second backend connection, which would take over this one) and may send keys back.
+// tv.html shows only the screen, for a TV. Two ways to get it there:
+// - "TV view" opens it in a tab, which the user casts with Chrome's Cast tab. That tab gets frames from this
+//   page over a BroadcastChannel (no second backend connection, which would take over this one) and may
+//   send keys back.
+// - "Cast" (Presentation API, secure contexts only: HTTPS or localhost) asks Chrome to show tv.html on a
+//   Cast device itself. Chrome renders it in a hidden tab of its own, out of reach of BroadcastChannel, so
+//   frames go over the PresentationConnection: binary messages are frames, text messages are JSON state.
 const tv = new BroadcastChannel('fwr-tv');
+let cast = null;  // open PresentationConnection
+function tvSend(msg) {
+  tv.postMessage(msg);
+  if (cast && cast.state === 'connected') {
+    try { cast.send(msg.type === 'frame' ? msg.data.slice().buffer : JSON.stringify(msg)); } catch { /* closing */ }
+  }
+}
 function tvState() {
   const s = conn.status;
-  tv.postMessage({
+  tvSend({
     type: 'state', live: !!(s.flipper && s.rpc), locked, name: deviceName,
     dim: $('screen').classList.contains('bl-off'),
   });
 }
-tv.addEventListener('message', (e) => {
-  const m = e.data || {};
-  if (m.type === 'hello') {
-    tvState();
-    if (screen.frame) tv.postMessage({ type: 'frame', data: screen.frame });
-  } else if (m.type === 'key' && KEYS.includes(m.key)) {
+function tvHello() {
+  tvState();
+  if (screen.frame) tvSend({ type: 'frame', data: screen.frame });
+}
+function tvMessage(m) {
+  if (m.type === 'hello') tvHello();
+  else if (m.type === 'key' && KEYS.includes(m.key)) {
     if (m.down) keyDown(m.key); else keyUp(m.key);
   }
-});
+}
+tv.addEventListener('message', (e) => tvMessage(e.data || {}));
 $('tv').addEventListener('click', () => window.open('tv.html', 'fwr-tv'));
+
+function castShow(on, title) {
+  $('cast').textContent = on ? 'Stop casting' : 'Cast';
+  $('cast').classList.toggle('on', on);
+  if (title) $('cast').title = title;
+}
+function useCast(c) {
+  cast = c;
+  c.binaryType = 'arraybuffer';
+  castShow(true);
+  c.onconnect = () => { castShow(true); tvHello(); };
+  c.onmessage = (e) => { try { tvMessage(JSON.parse(e.data)); } catch { /* ignore */ } };
+  c.onclose = c.onterminate = () => { if (cast === c) { cast = null; castShow(false); } };
+  if (c.state === 'connected') tvHello();
+}
+if (window.PresentationRequest && window.isSecureContext) {
+  const request = new PresentationRequest([new URL('tv.html', location.href).href]);
+  navigator.presentation.defaultRequest = request;  // also used by Chrome's own Cast menu
+  request.addEventListener('connectionavailable', (e) => useCast(e.connection));
+  $('cast').hidden = false;
+  request.getAvailability().then((a) => {
+    const show = () => castShow(!!cast, a.value ? 'Show the screen on a Cast device' : 'Chrome found no device for this page yet');
+    a.onchange = show;
+    show();
+  }).catch(() => {});  // availability monitoring is optional; start() still works
+  $('cast').addEventListener('click', async () => {
+    if (cast) { cast.terminate(); return; }
+    try {
+      useCast(await request.start());
+    } catch (err) {
+      if (err.name !== 'AbortError') message(`cast: ${err.name}: ${err.message}`);
+    }
+  });
+}
 
 $('png').addEventListener('click', async () => {
   if (!screen.frame) return;
