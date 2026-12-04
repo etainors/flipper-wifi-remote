@@ -1,0 +1,328 @@
+// Backend connection (WebSocket + JSON control channel) and the Flipper RPC client.
+// See docs/PROTOCOL.md for the wire format.
+
+import {
+  CommandStatus, InputKey, InputType, RebootMode, StreamDecoder, contentOf, frameMain, statusName,
+} from './proto.js';
+
+export class RpcError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'RpcError';
+    this.status = status;  // CommandStatus code, or undefined for transport errors
+  }
+}
+
+/**
+ * WebSocket to a backend. Reconnects automatically.
+ * Events: 'open', 'close', 'hello' (detail: hello msg), 'status' (detail: status msg),
+ *         'binary' (detail: Uint8Array), 'control' (detail: any other JSON message).
+ */
+export class Connection extends EventTarget {
+  constructor(url, { WebSocketImpl = globalThis.WebSocket, reconnect = true } = {}) {
+    super();
+    this.url = url;
+    this.WebSocketImpl = WebSocketImpl;
+    this.reconnect = reconnect;
+    this.ws = null;
+    this.hello = null;
+    this.status = { flipper: false, rpc: false };
+    this.nextId = 1;
+    this.waiting = new Map();  // control request id -> {resolve, reject, timer}
+    this.delay = 500;
+    this.stopped = false;
+  }
+
+  connect() {
+    this.stopped = false;
+    const ws = new this.WebSocketImpl(this.url);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+    ws.onopen = () => { this.delay = 500; this.emit('open'); };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') this._onText(ev.data);
+      else this.emit('binary', new Uint8Array(ev.data));
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.status = { flipper: false, rpc: false, reason: 'backend closed' };
+      for (const [, w] of this.waiting) { clearTimeout(w.timer); w.reject(new RpcError('connection closed')); }
+      this.waiting.clear();
+      this.emit('status', this.status);
+      this.emit('close');
+      if (this.reconnect && !this.stopped) {
+        setTimeout(() => { if (!this.stopped) this.connect(); }, this.delay);
+        this.delay = Math.min(this.delay * 2, 5000);
+      }
+    };
+    ws.onerror = () => {};  // onclose follows
+  }
+
+  close() {
+    this.stopped = true;
+    if (this.ws) this.ws.close();
+  }
+
+  get open() { return !!this.ws && this.ws.readyState === 1; }
+
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+
+  _onText(text) {
+    let msg;
+    try { msg = JSON.parse(text); } catch { return; }
+    if (msg.type === 'hello') { this.hello = msg; this.emit('hello', msg); return; }
+    if (msg.type === 'status') { this.status = msg; this.emit('status', msg); return; }
+    if (msg.id !== undefined && this.waiting.has(msg.id)) {
+      const w = this.waiting.get(msg.id);
+      this.waiting.delete(msg.id);
+      clearTimeout(w.timer);
+      w.resolve(msg);
+      return;
+    }
+    this.emit('control', msg);
+  }
+
+  sendBinary(bytes) {
+    if (!this.open) throw new RpcError('not connected');
+    this.ws.send(bytes);
+  }
+
+  sendJson(obj) {
+    if (!this.open) throw new RpcError('not connected');
+    this.ws.send(JSON.stringify(obj));
+  }
+
+  /** Send a control request and wait for the answer with the same id. */
+  request(obj, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new RpcError(`${obj.type}: no answer`));
+      }, timeoutMs);
+      this.waiting.set(id, { resolve, reject, timer });
+      try { this.sendJson({ ...obj, id }); } catch (e) {
+        clearTimeout(timer); this.waiting.delete(id); reject(e);
+      }
+    });
+  }
+}
+
+const READ_CHUNK = 512;  // PB_Storage.File.data max_size
+
+/**
+ * Flipper RPC client on top of a Connection.
+ * All operations go through one queue so that requests are never interleaved.
+ * Events: 'session' (a new RPC session is ready), 'down' (no RPC session),
+ *         'frame' (detail: Uint8Array(1024)), 'message' (detail: unsolicited Main).
+ */
+export class RpcClient extends EventTarget {
+  constructor(conn, { timeout = 5000 } = {}) {
+    super();
+    this.conn = conn;
+    this.timeout = timeout;
+    this.decoder = new StreamDecoder();
+    this.commandId = 0;
+    this.pending = null;  // the one request in flight: {id, parts, resolve, reject, timer, onPart}
+    this.tail = Promise.resolve();
+    this.ready = false;
+    conn.addEventListener('binary', (e) => this._onBytes(e.detail));
+    conn.addEventListener('status', (e) => this._onStatus(e.detail));
+  }
+
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+
+  _onStatus(s) {
+    const ready = !!(s.flipper && s.rpc);
+    if (ready === this.ready) return;
+    this.ready = ready;
+    this.decoder.reset();
+    this._fail(new RpcError(`rpc session ${ready ? 'restarted' : 'closed'}${s.reason ? ` (${s.reason})` : ''}`));
+    this.emit(ready ? 'session' : 'down', s);
+  }
+
+  _fail(err) {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    clearTimeout(p.timer);
+    p.reject(err);
+  }
+
+  _onBytes(bytes) {
+    let mains;
+    try {
+      mains = this.decoder.push(bytes);
+    } catch (e) {
+      this.decoder.reset();
+      this._fail(new RpcError(`decode error: ${e.message}`));
+      return;
+    }
+    for (const m of mains) this._onMain(m);
+  }
+
+  _onMain(m) {
+    const p = this.pending;
+    if (p && m.commandId === p.id) {
+      if (m.commandStatus !== CommandStatus.OK) {
+        this.pending = null;
+        clearTimeout(p.timer);
+        p.reject(new RpcError(statusName(m.commandStatus), m.commandStatus));
+        return;
+      }
+      p.parts.push(m);
+      if (p.onPart) p.onPart(m);
+      if (m.hasNext) { this._arm(p); return; }
+      this.pending = null;
+      clearTimeout(p.timer);
+      p.resolve(p.parts);
+      return;
+    }
+    if (m.guiScreenFrame) this.emit('frame', m.guiScreenFrame.data);
+    else this.emit('message', m);
+  }
+
+  _arm(p) {
+    clearTimeout(p.timer);
+    p.timer = setTimeout(() => {
+      if (this.pending === p) this.pending = null;
+      p.reject(new RpcError(`timeout (${p.what})`));
+    }, p.timeout);
+  }
+
+  /** Run fn exclusively (queue). */
+  enqueue(fn) {
+    const run = this.tail.then(fn, fn);
+    this.tail = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Send one request (or a multi-part request: an array of content objects sharing one command id)
+   * and resolve with the array of response Main parts.
+   */
+  call(content, { timeout = this.timeout, onPart } = {}) {
+    return this.enqueue(() => this._send(content, timeout, onPart));
+  }
+
+  _send(content, timeout, onPart) {
+    return new Promise((resolve, reject) => {
+      if (!this.ready) { reject(new RpcError('no rpc session')); return; }
+      const id = this.commandId = (this.commandId % 0xffffffff) + 1;
+      const parts = Array.isArray(content) ? content : [content];
+      const chunks = parts.map((c, i) => frameMain({ commandId: id, hasNext: i < parts.length - 1, ...c }));
+      const total = chunks.reduce((n, c) => n + c.length, 0);
+      const bytes = new Uint8Array(total);
+      let o = 0;
+      for (const c of chunks) { bytes.set(c, o); o += c.length; }
+      const what = contentOf(parts[0]) || 'request';
+      const p = { id, parts: [], resolve, reject, onPart, timeout, what };
+      this.pending = p;
+      this._arm(p);
+      try {
+        this.conn.sendBinary(bytes);
+      } catch (e) {
+        this._fail(e);
+      }
+    });
+  }
+
+  /** Run a CLI line through the backend (caps.cli === 'native'). Resolves with the output text. */
+  cli(line, timeoutSec = 10) {
+    return this.enqueue(async () => {
+      const r = await this.conn.request({ type: 'cli', line, timeout: timeoutSec }, (timeoutSec + 10) * 1000);
+      if (!r.ok) {
+        const err = new RpcError(r.error || 'cli failed');
+        err.output = r.output || '';
+        throw err;
+      }
+      return r.output;
+    });
+  }
+
+  // ------------------------------------------------------------- system --
+  async ping(data = new Uint8Array(0)) {
+    const [r] = await this.call({ systemPingRequest: { data } });
+    return r.systemPingResponse ? r.systemPingResponse.data : new Uint8Array(0);
+  }
+
+  async deviceInfo() {
+    const parts = await this.call({ systemDeviceInfoRequest: {} });
+    const info = {};
+    for (const p of parts) if (p.systemDeviceInfoResponse) info[p.systemDeviceInfoResponse.key] = p.systemDeviceInfoResponse.value;
+    return info;
+  }
+
+  async protobufVersion() {
+    const [r] = await this.call({ systemProtobufVersionRequest: {} });
+    const v = r.systemProtobufVersionResponse || { major: 0, minor: 0 };
+    return `${v.major}.${v.minor}`;
+  }
+
+  /** Reboot. The Flipper drops the link; the backend reports the new session when it is back. */
+  reboot(mode = RebootMode.OS) {
+    return this.enqueue(() => {
+      if (!this.ready) throw new RpcError('no rpc session');
+      const id = this.commandId = (this.commandId % 0xffffffff) + 1;
+      this.conn.sendBinary(frameMain({ commandId: id, systemRebootRequest: { mode } }));
+    });
+  }
+
+  // ---------------------------------------------------------------- gui --
+  startScreenStream() { return this.call({ guiStartScreenStreamRequest: {} }); }
+  stopScreenStream() { return this.call({ guiStopScreenStreamRequest: {} }); }
+
+  /** key: 'up'|'down'|'left'|'right'|'ok'|'back'; type: 'press'|'release'|'short'|'long'|'repeat'. */
+  input(key, type) {
+    const k = InputKey[key.toUpperCase()], t = InputType[type.toUpperCase()];
+    if (k === undefined || t === undefined) return Promise.reject(new RpcError(`bad input ${key}/${type}`));
+    return this.call({ guiSendInputEventRequest: { key: k, type: t } });
+  }
+
+  /** A complete button press: press + short|long + release. */
+  async press(key, long = false) {
+    await this.input(key, 'press');
+    await this.input(key, long ? 'long' : 'short');
+    await this.input(key, 'release');
+  }
+
+  // ------------------------------------------------------------ storage --
+  async stat(path) {
+    const [r] = await this.call({ storageStatRequest: { path } });
+    return r.storageStatResponse ? r.storageStatResponse.file : null;
+  }
+
+  async list(path) {
+    const parts = await this.call({ storageListRequest: { path } }, { timeout: 10000 });
+    return parts.flatMap((p) => (p.storageListResponse ? p.storageListResponse.file : []));
+  }
+
+  /** Read a whole file. onProgress(doneBytes) is called per received part. */
+  async read(path, onProgress) {
+    const chunks = [];
+    let done = 0;
+    await this.call({ storageReadRequest: { path } }, {
+      timeout: 10000,
+      onPart: (m) => {
+        const f = m.storageReadResponse && m.storageReadResponse.file;
+        if (f && f.data.length) { chunks.push(f.data); done += f.data.length; if (onProgress) onProgress(done); }
+      },
+    });
+    const out = new Uint8Array(done);
+    let o = 0;
+    for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
+  }
+
+  /** Write (create or replace) a file. */
+  async write(path, data, onProgress) {
+    const parts = [];
+    for (let i = 0; i < Math.max(data.length, 1); i += READ_CHUNK) {
+      parts.push({ storageWriteRequest: { path, file: { data: data.subarray(i, i + READ_CHUNK) } } });
+    }
+    const timeout = 10000 + data.length / 10;  // generous for slow links
+    await this.call(parts, { timeout });
+    if (onProgress) onProgress(data.length);
+  }
+}
