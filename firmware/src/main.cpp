@@ -200,6 +200,27 @@ void handle_baud(AsyncWebServerRequest* request) {
     request->send(200, "text/plain", "ok");
 }
 
+// The ESP32-S2 only has 2.4 GHz. Log whether the configured network is visible (not its name).
+void report_scan() {
+    WiFi.disconnect();  // a scan fails while the station keeps retrying
+    delay(100);
+    int found = WiFi.scanNetworks();
+    bool seen = false;
+    for (int i = 0; i < found; i++) {
+        if (WiFi.SSID(i) == WIFI_SSID) {
+            logf("wifi: network seen on channel %ld, rssi %d, auth %d", (long)WiFi.channel(i), WiFi.RSSI(i),
+                 (int)WiFi.encryptionType(i));
+            seen = true;
+        }
+    }
+    if (!seen) {
+        logf("wifi: configured network (%u chars) not among %d visible networks (2.4 GHz only)",
+             (unsigned)strlen(WIFI_SSID), found);
+    }
+    WiFi.scanDelete();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
 void start_wifi() {
     WiFi.mode(WIFI_STA);
     WiFi.setHostname(DEVICE_HOSTNAME);
@@ -207,8 +228,10 @@ void start_wifi() {
     WiFi.setAutoReconnect(true);
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { logf("wifi: got %s", WiFi.localIP().toString().c_str()); },
                  ARDUINO_EVENT_WIFI_STA_GOT_IP);
-    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { logf("wifi: disconnected"); },
-                 ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+            logf("wifi: disconnected, reason %u", info.wifi_sta_disconnected.reason);
+        },
+        ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
@@ -238,6 +261,17 @@ void loop() {
     if (millis() - last_cleanup > 1000) {
         last_cleanup = millis();
         ws.cleanupClients(2);
+    }
+    static uint32_t last_report = 0;
+    if (WiFi.status() == WL_CONNECTED && millis() - last_report > 30000) {
+        last_report = millis();
+        logf("status: ip %s rssi %d flipper %d rpc %d", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
+             expansion::flipper_up(), expansion::rpc_up());
+    }
+    static uint32_t last_scan = 0;
+    if (WiFi.status() != WL_CONNECTED && millis() - last_scan > 20000) {
+        last_scan = millis();
+        report_scan();
     }
     delay(1);
 }

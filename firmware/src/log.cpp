@@ -7,8 +7,16 @@
 namespace {
 
 void write_line(const char* text, size_t len) {
-    if (!Serial || Serial.availableForWrite() < (int)len) return;  // no host, or it does not read
-    Serial.write(reinterpret_cast<const uint8_t*>(text), len);
+    if (!Serial) return;  // no host listening
+    // The CDC buffer is small; write in pieces that fit and drop the rest instead of blocking.
+    while (len) {
+        int room = Serial.availableForWrite();
+        if (room <= 0) return;
+        size_t n = len < (size_t)room ? len : (size_t)room;
+        Serial.write(reinterpret_cast<const uint8_t*>(text), n);
+        text += n;
+        len -= n;
+    }
 }
 
 // ESP-IDF components log through vprintf to the console UART, which is the UART wired to the Flipper.
