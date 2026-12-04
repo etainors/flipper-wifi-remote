@@ -241,33 +241,23 @@ function useCast(c) {
   c.onclose = c.onterminate = () => { if (cast === c) { cast = null; castShow(false); } };
   if (c.state === 'connected') tvHello();
 }
+// No feature checks: on pages where Chrome withholds the Presentation API (plain http://), the click fails
+// and the error shows in the console and the status line.
 $('cast').hidden = false;
-if (!(window.PresentationRequest && window.isSecureContext)) {
-  // Plain http:// (the Wi-Fi board): Chrome offers the Presentation API only to HTTPS and localhost pages.
-  // Open the TV view instead; it tells how to cast it.
-  $('cast').title = 'This http:// page cannot start casting itself: opens the TV view, then right-click → Cast…';
-  $('cast').addEventListener('click', () => {
-    window.open('tv.html', 'fwr-tv');
-    message('Chrome allows the Cast button only on HTTPS or localhost pages: right-click the TV view → Cast…');
-  });
-} else {
-  const request = new PresentationRequest([new URL('tv.html', location.href).href]);
-  navigator.presentation.defaultRequest = request;  // also used by Chrome's own Cast menu
-  request.addEventListener('connectionavailable', (e) => useCast(e.connection));
-  request.getAvailability().then((a) => {
-    const show = () => castShow(!!cast, a.value ? 'Show the screen on a Cast device' : 'Chrome found no device for this page yet');
-    a.onchange = show;
-    show();
-  }).catch(() => {});  // availability monitoring is optional; start() still works
-  $('cast').addEventListener('click', async () => {
-    if (cast) { cast.terminate(); return; }
-    try {
-      useCast(await request.start());
-    } catch (err) {
-      if (err.name !== 'AbortError') message(`cast: ${err.name}: ${err.message}`);
+let castRequest = null;
+$('cast').addEventListener('click', async () => {
+  if (cast) { cast.terminate(); return; }
+  try {
+    if (!castRequest) {
+      castRequest = new PresentationRequest([new URL('tv.html', location.href).href]);
+      castRequest.addEventListener('connectionavailable', (e) => useCast(e.connection));
     }
-  });
-}
+    useCast(await castRequest.start());
+  } catch (err) {
+    console.error('cast:', err);
+    message(`cast: ${err.name}: ${err.message}`);
+  }
+});
 
 $('png').addEventListener('click', async () => {
   if (!screen.frame) return;

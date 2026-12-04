@@ -80,7 +80,8 @@ implemented in the web app.
   API opens Chrome's device picker and Chrome itself shows `tv.html` on the chosen Cast device, rendered in
   a hidden tab. Frames then go over the `PresentationConnection` (binary messages = frames, text = JSON
   state). Chrome offers this API only to secure contexts, so on the board's plain `http://` page the
-  button opens the TV view instead, to be cast with right-click → Cast….
+  click fails (the error shows in the status line and the console); cast the TV view with right-click →
+  Cast… there.
 - **Capability detection**: on connect, the backend reports what it supports (e.g. `cli: native`,
   `cli: helper`, `ota`), and the UI hides or adapts features accordingly.
 
@@ -91,7 +92,7 @@ implemented in the web app.
 - **RPC 用戶端**：command ID、`has_next` 多段回應、請求逾時，以及單一佇列避免指令交錯。
 - 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED（顏色、七彩霓虹、背光）／震動、海豚難過值（讀寫 `/int/.dolphin.state` 後重開機）、按鍵鎖狀態與 **Unlock** 按鈕、可選的「按鍵前先解鎖」（預設關閉），以及 **TV view**（見下）。
 - **TV view**（`tv.html`）：只顯示螢幕，四周黑底，以最大整數倍放大，用 Chrome 內建的「投放分頁」（右鍵 → 投放…）投到電視。畫面經 `BroadcastChannel` 從遙控頁取得，不另開後端連線（第二條連線會接手第一條），鍵盤按鍵也會傳回遙控頁。投放期間瀏覽器要保持開著。
-- **Cast 按鈕**：網頁在安全環境時（HTTPS，或 `127.0.0.1` 上的橋接程式），用 Presentation API 叫出 Chrome 的裝置選單，由 Chrome 自己在隱藏分頁裡顯示 `tv.html` 並送到選定的 Cast 裝置。畫面改經 `PresentationConnection` 傳送（二進位＝畫面，文字＝JSON 狀態）。Chrome 只在安全環境提供這個 API，所以在板子的 `http://` 頁面上，按鈕改為開啟 TV view，再用右鍵 → 投放…。
+- **Cast 按鈕**：網頁在安全環境時（HTTPS，或 `127.0.0.1` 上的橋接程式），用 Presentation API 叫出 Chrome 的裝置選單，由 Chrome 自己在隱藏分頁裡顯示 `tv.html` 並送到選定的 Cast 裝置。畫面改經 `PresentationConnection` 傳送（二進位＝畫面，文字＝JSON 狀態）。Chrome 只在安全環境提供這個 API，所以在板子的 `http://` 頁面上按下會失敗（錯誤顯示在狀態列與 Console），那裡請改用 TV view＋右鍵 → 投放…。
 - **能力偵測**：連線時由後端回報支援哪些功能（例如 `cli: native`、`cli: helper`、`ota`），介面依此隱藏或調整功能。
 
 ### 3.2 Wire format between browser and backend / 瀏覽器與後端之間的格式
