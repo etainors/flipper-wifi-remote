@@ -134,7 +134,8 @@ $('reset').addEventListener('click', async () => {
   $('more').hidden = true;
   $('done').hidden = false;
   $('done-text').textContent = 'Settings erased. The board restarts and opens its setup access point; '
-    + 'its name and password are shown on the Flipper\'s screen.';
+    + 'its name and password are shown on the Flipper\'s screen (press any Flipper key to close it, '
+    + 'press the board\'s BOOT button briefly to show it again).';
 });
 
 start();

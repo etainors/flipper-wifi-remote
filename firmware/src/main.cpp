@@ -50,6 +50,11 @@ bool g_setup_mode = false;
 String g_ap_ssid, g_ap_password;
 volatile uint32_t g_restart_at = 0;  // millis() at which to reboot, 0 = no reboot pending
 bool g_screen_shown = false;         // setup info is on the Flipper's screen
+bool g_screen_closed = false;        // closed for this boot (key press, phone joined, timeout)
+bool g_screen_forced = false;        // BOOT was pressed: show even while a phone is on the access point
+uint32_t g_screen_shown_at = 0;
+uint32_t g_backlight_at = 0;         // last backlight nudge; key events right after it are our own
+constexpr uint32_t kScreenMaxMs = 5 * 60 * 1000;
 
 volatile uint32_t g_active = 0;  // id of the controlling WebSocket client, 0 = none
 volatile int g_active_slot = -1;  // its login slot
@@ -240,6 +245,16 @@ void close_unauthenticated() {
     }
 }
 
+// Hands the Flipper back to its user: ending the RPC session removes the virtual display.
+void close_setup_screen(const char* why) {
+    if (!g_screen_shown) return;
+    g_screen_shown = false;
+    g_screen_closed = true;
+    g_screen_forced = false;
+    expansion::restart_rpc("setup screen closed");
+    logf("setup: screen on the Flipper closed (%s)", why);
+}
+
 // Moves events from the Flipper link to the controlling client. Leaves them queued while the client's
 // send queue is full, so a slow browser slows the link instead of losing RPC messages.
 void pump_events() {
@@ -252,6 +267,8 @@ void pump_events() {
         const uint8_t* ev = expansion::next_event(&type, &size);
         if (!ev) return;
         if (type == expansion::EventStatus && size >= 1 && !(ev[0] & 2)) g_screen_shown = false;
+        bool key = !client && g_screen_shown && type == expansion::EventRpc && millis() - g_backlight_at > 300 &&
+                   setup_screen::is_input_event(ev, size);
         if (client) {
             if (type == expansion::EventRpc) {
                 client->binary(ev, size);
@@ -261,16 +278,35 @@ void pump_events() {
             }
         }
         expansion::release(ev);
+        if (key) close_setup_screen("key pressed");
     }
+}
+
+// Keeps the Flipper's backlight on: the notification service lights it for every input event, including
+// injected ones. A lone Release (no Press before it) is dropped by the GUI, so nothing reacts to it.
+// Main { command_id = 2, gui_send_input_event_request (23) { key = OK (4), type = RELEASE (1) } }
+void backlight_on() {
+    static const uint8_t kMsg[] = {0x09, 0x08, 0x02, 0xBA, 0x01, 0x04, 0x08, 0x04, 0x10, 0x01};
+    g_backlight_at = millis();
+    expansion::write(kMsg, sizeof(kMsg));
 }
 
 // Setup mode without a controller: put the access point's name and password on the Flipper's screen.
 void show_setup_screen() {
-    if (!g_setup_mode || g_screen_shown || g_active || !expansion::rpc_up()) return;
+    if (g_screen_shown) {
+        if (WiFi.softAPgetStationNum() > 0 && !g_screen_forced) close_setup_screen("a device joined");
+        else if (millis() - g_screen_shown_at > kScreenMaxMs) close_setup_screen("timeout");
+        else if (millis() - g_backlight_at > 10000) backlight_on();
+        return;
+    }
+    if (!g_setup_mode || g_screen_closed || g_active || !expansion::rpc_up()) return;
+    if (WiFi.softAPgetStationNum() > 0 && !g_screen_forced) return;
     static uint8_t msg[setup_screen::kMessageSize];
     size_t size = setup_screen::build(msg, g_ap_ssid.c_str(), g_ap_password.c_str(), "OPEN 192.168.4.1");
     if (expansion::write(msg, size)) {
         g_screen_shown = true;
+        g_screen_shown_at = millis();
+        backlight_on();
         logf("setup: access point details shown on the Flipper");
     }
 }
@@ -348,12 +384,14 @@ void handle_logout(AsyncWebServerRequest* request) {
 // Networks seen by the last scan. A new scan starts when asked (?refresh=1) or when the results are old.
 void handle_scan(AsyncWebServerRequest* request) {
     if (!g_setup_mode && !require_session(request)) return;
-    static uint32_t done_at = 0;
+    static uint32_t done_at = 0;  // when the current results were first seen, 0 = not yet
     int n = WiFi.scanComplete();
+    if (n >= 0 && !done_at) done_at = millis();
     bool stale = n >= 0 && millis() - done_at > 30000;
     if (n == WIFI_SCAN_FAILED || stale || (n >= 0 && request->hasParam("refresh"))) {
         WiFi.scanDelete();
         WiFi.scanNetworks(true);
+        done_at = 0;
         n = WIFI_SCAN_RUNNING;
     }
     JsonDocument doc;
@@ -361,7 +399,6 @@ void handle_scan(AsyncWebServerRequest* request) {
         doc["state"] = "scanning";
         return send_json(request, 200, doc);
     }
-    if (!done_at || stale) done_at = millis();
     doc["state"] = "done";
     JsonArray list = doc["networks"].to<JsonArray>();
     for (int i = 0; i < n; i++) {
@@ -598,6 +635,8 @@ void normal_mode_tick() {
     }
 }
 
+// BOOT button: a short press shows the setup access point's details on the Flipper again (setup mode);
+// holding it for 5 s erases all settings.
 void boot_button_tick() {
     static uint32_t pressed_since = 0;
     if (digitalRead(kBootButton) == LOW) {
@@ -608,6 +647,12 @@ void boot_button_tick() {
             g_restart_at = millis() + 100;
         }
     } else {
+        if (pressed_since && millis() - pressed_since > 50 && millis() - pressed_since < 2000 && g_setup_mode &&
+            !g_screen_shown) {
+            g_screen_closed = false;
+            g_screen_forced = true;
+            logf("BOOT pressed: showing the setup screen again");
+        }
         pressed_since = 0;
     }
 }

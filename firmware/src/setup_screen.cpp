@@ -53,9 +53,10 @@ constexpr uint8_t kGlyphs[][7] = {
     {0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10},  // /
 };
 
-// Flipper frame layout: 8 pages of 128 column bytes, bit 0 = top row of the page, 1 = black.
+// The virtual display takes XBM: rows of 16 bytes, bit 0 = leftmost pixel, 1 = black. (This is not the
+// page layout of the screen stream frames.)
 void set_pixel(uint8_t* frame, int x, int y) {
-    if (x >= 0 && x < kWidth && y >= 0 && y < kHeight) frame[(y >> 3) * kWidth + x] |= 1 << (y & 7);
+    if (x >= 0 && x < kWidth && y >= 0 && y < kHeight) frame[y * (kWidth / 8) + (x >> 3)] |= 1 << (x & 7);
 }
 
 // Draws centered text with integer scale. Characters advance by 6 * scale pixels.
@@ -97,9 +98,12 @@ size_t build(uint8_t* out, const char* ssid, const char* password, const char* u
     text(frame, 32, password, 2);
     text(frame, 54, url, 1);
 
-    // Main { command_id = 1, gui_start_virtual_display_request (26) { first_frame (1) { data (1) } } }
+    // Main { command_id = 1, gui_start_virtual_display_request (26) { first_frame (1) { data (1) },
+    //        send_input (2) = true } }
+    // send_input matters: without it the full-screen view port swallows every key and the Flipper
+    // looks frozen. With it, keys come back to us as input events (see is_input_event).
     constexpr uint32_t kScreenFrame = 1 + 2 + sizeof(frame);  // tag, len(1024), data
-    constexpr uint32_t kRequest = 1 + 2 + kScreenFrame;
+    constexpr uint32_t kRequest = 1 + 2 + kScreenFrame + 2;
     constexpr uint32_t kMain = 2 + 2 + 2 + kRequest;  // command_id field, tag 26 (2 bytes), len
     uint8_t* p = varint(out, kMain);
     *p++ = 0x08;  // command_id
@@ -113,7 +117,39 @@ size_t build(uint8_t* out, const char* ssid, const char* password, const char* u
     p = varint(p, sizeof(frame));
     memcpy(p, frame, sizeof(frame));
     p += sizeof(frame);
+    *p++ = 0x10;  // send_input
+    *p++ = 0x01;
     return p - out;
+}
+
+bool is_input_event(const uint8_t* msg, size_t size) {
+    const uint8_t* p = msg;
+    const uint8_t* end = msg + size;
+    auto read_varint = [&](uint32_t& v) {
+        v = 0;
+        for (int shift = 0; p < end && shift < 35; shift += 7) {
+            uint8_t b = *p++;
+            v |= (uint32_t)(b & 0x7F) << shift;
+            if (!(b & 0x80)) return true;
+        }
+        return false;
+    };
+    uint32_t len, key, v;
+    if (!read_varint(len) || len > (uint32_t)(end - p)) return false;
+    end = p + len;
+    while (p < end) {
+        if (!read_varint(key)) return false;
+        if ((key & 7) == 0) {
+            if (!read_varint(v)) return false;
+        } else if ((key & 7) == 2) {
+            if ((key >> 3) == 23) return true;  // gui_send_input_event_request
+            if (!read_varint(v) || v > (uint32_t)(end - p)) return false;
+            p += v;
+        } else {
+            return false;
+        }
+    }
+    return false;
 }
 
 }  // namespace setup_screen
