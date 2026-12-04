@@ -11,6 +11,13 @@ function bars(rssi) {
   return rssi >= -55 ? '▂▄▆█' : rssi >= -67 ? '▂▄▆' : rssi >= -78 ? '▂▄' : '▂';
 }
 
+const wifiMode = () => document.querySelector('input[name=wifi-mode]:checked').value;
+function showMode() {
+  const ap = wifiMode() === 'ap';
+  $('client-card').hidden = ap;
+  $('ap-card').hidden = !ap;
+}
+
 function chosenSsid() {
   return $('network').value === OTHER ? $('ssid').value : $('network').value;
 }
@@ -62,8 +69,12 @@ async function start() {
   }
   $('sub').textContent = setup
     ? (state.configured ? 'The saved network could not be reached. Check or change the settings below.'
-      : 'Choose the network the board should join and set a password for the remote.')
+      : 'Choose how the board connects and set a password for the remote.')
     : 'Change the board\'s settings. It restarts after saving.';
+  document.querySelector(`input[name=wifi-mode][value=${state.wifi_mode === 'ap' ? 'ap' : 'client'}]`).checked = true;
+  $('ap-ssid').value = state.ap_ssid || `${state.hostname || 'flipper'}-remote`;
+  if (state.has_ap_password) $('ap-password-label').textContent = 'Password (leave empty to keep the current one)';
+  showMode();
   $('current-card').hidden = !state.has_admin || state.logged_in;
   $('current').required = !$('current-card').hidden;
   $('admin').required = $('admin2').required = !state.has_admin;
@@ -81,17 +92,24 @@ $('network').addEventListener('change', () => {
   updatePasswordHint();
 });
 $('ssid').addEventListener('input', updatePasswordHint);
+document.querySelectorAll('input[name=wifi-mode]').forEach((r) => r.addEventListener('change', showMode));
 $('rescan').addEventListener('click', () => scan(true));
 $('show').addEventListener('change', (e) => {
-  for (const id of ['current', 'wifi-password', 'admin', 'admin2']) $(id).type = e.target.checked ? 'text' : 'password';
+  for (const id of ['current', 'wifi-password', 'ap-password', 'admin', 'admin2']) $(id).type = e.target.checked ? 'text' : 'password';
 });
 
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = $('error');
   err.textContent = '';
+  const ap = wifiMode() === 'ap';
   const ssid = chosenSsid();
-  if (!ssid) { err.textContent = 'Choose a network.'; return; }
+  if (!ap && !ssid) { err.textContent = 'Choose a network.'; return; }
+  const apSsid = $('ap-ssid').value.trim(), apPassword = $('ap-password').value;
+  if (ap && !apSsid) { err.textContent = 'Enter a name for the board\'s Wi-Fi.'; return; }
+  if (ap && (apPassword || !state.has_ap_password) && apPassword.length < 8) {
+    err.textContent = 'The Wi-Fi password needs at least 8 characters.'; return;
+  }
   if ($('admin').value !== $('admin2').value) { err.textContent = 'The admin passwords do not match.'; return; }
   if ($('admin').value && $('admin').value.length < 8) { err.textContent = 'The admin password needs at least 8 characters.'; return; }
   $('save').disabled = true;
@@ -99,7 +117,8 @@ $('form').addEventListener('submit', async (e) => {
     const r = await api('api/setup', {
       method: 'POST',
       form: {
-        ssid, wifi_password: $('wifi-password').value, admin_password: $('admin').value,
+        wifi_mode: ap ? 'ap' : 'client', ssid, wifi_password: $('wifi-password').value,
+        ap_ssid: apSsid, ap_password: apPassword, admin_password: $('admin').value,
         current_password: $('current').value, hostname: $('hostname').value.trim().toLowerCase(),
         port: $('port').value,
       },
@@ -110,14 +129,22 @@ $('form').addEventListener('submit', async (e) => {
     $('form').hidden = true;
     $('more').hidden = true;
     $('done').hidden = false;
-    $('done-text').replaceChildren(
-      'Saved. The board restarts and joins ', Object.assign(document.createElement('b'), { textContent: ssid }), '.',
-      document.createElement('br'), document.createElement('br'),
-      'Connect this phone or computer to the same network, then open ',
-      Object.assign(document.createElement('code'), { textContent: url }),
-      document.createElement('br'), document.createElement('br'),
-      'If the board cannot join the network, the setup access point comes back after about 20 seconds.',
-    );
+    const b = (text) => Object.assign(document.createElement('b'), { textContent: text });
+    const code = (text) => Object.assign(document.createElement('code'), { textContent: text });
+    const br = () => document.createElement('br');
+    if (ap) {
+      const ipUrl = `http://192.168.4.1${Number(r.port) === 80 ? '' : `:${r.port}`}/`;
+      $('done-text').replaceChildren(
+        'Saved. The board restarts and opens its own Wi-Fi ', b(apSsid), '.', br(), br(),
+        'Join it with this phone or computer, then open ', code(ipUrl), ' (or ', code(url), ').',
+      );
+    } else {
+      $('done-text').replaceChildren(
+        'Saved. The board restarts and joins ', b(ssid), '.', br(), br(),
+        'Connect this phone or computer to the same network, then open ', code(url), br(), br(),
+        'If the board cannot join the network, the setup access point comes back after about 20 seconds.',
+      );
+    }
   } catch {
     err.textContent = 'The board does not answer.';
   } finally {

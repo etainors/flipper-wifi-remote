@@ -19,6 +19,14 @@
     </div>
 
     <div class="card">
+      <h2>Connection</h2>
+      <label class="check"><input type="radio" name="wifi-mode" value="client" checked>
+        Join a Wi-Fi network (home, office, phone hotspot)</label>
+      <label class="check"><input type="radio" name="wifi-mode" value="ap">
+        Board's own Wi-Fi (access point, no other network needed)</label>
+    </div>
+
+    <div class="card" id="client-card">
       <h2>Wi-Fi network</h2>
       <label class="field"><span>Network (2.4 GHz only)</span>
         <div class="netrow">
@@ -29,6 +37,15 @@
         <input id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></label>
       <label class="field"><span>Wi-Fi password</span>
         <input id="wifi-password" type="password" autocomplete="off" maxlength="63"></label>
+    </div>
+
+    <div class="card" id="ap-card" hidden>
+      <h2>Board's own Wi-Fi</h2>
+      <label class="field"><span>Network name</span>
+        <input id="ap-ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></label>
+      <label class="field"><span id="ap-password-label">Password (8-63 characters)</span>
+        <input id="ap-password" type="password" autocomplete="off" maxlength="63"></label>
+      <p class="hint">Phones joined to it have no internet. The remote is at http://192.168.4.1/</p>
     </div>
 
     <div class="card">

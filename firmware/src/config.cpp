@@ -29,8 +29,11 @@ bool pbkdf2(const String& password, const uint8_t* salt, uint8_t* out) {
 void load() {
     Preferences p;
     p.begin(kNamespace, true);
+    g_settings.ap_mode = p.getBool("apmode", false);
     g_settings.ssid = p.getString("ssid", "");
     g_settings.wifi_password = p.getString("wifipass", "");
+    g_settings.ap_ssid = p.getString("apssid", "");
+    g_settings.ap_password = p.getString("appass", "");
     g_settings.hostname = p.getString("host", kDefaultHostname);
     g_settings.port = p.getUShort("port", kDefaultPort);
     g_settings.has_admin = p.getBytesLength("adminhash") == kHashSize && p.getBytesLength("adminsalt") == kSaltSize;
@@ -45,16 +48,22 @@ void begin() { load(); }
 
 const Settings& get() { return g_settings; }
 
-bool complete() { return g_settings.ssid.length() && g_settings.has_admin; }
+bool complete() {
+    if (!g_settings.has_admin) return false;
+    if (g_settings.ap_mode) return g_settings.ap_ssid.length() && g_settings.ap_password.length() >= 8;
+    return g_settings.ssid.length() > 0;
+}
 
-void save(const String& ssid, const String& wifi_password, const String& admin_password, const String& hostname,
-          uint16_t port) {
+void save(const Settings& s, const String& admin_password) {
     Preferences p;
     p.begin(kNamespace, false);
-    p.putString("ssid", ssid);
-    p.putString("wifipass", wifi_password);
-    p.putString("host", hostname);
-    p.putUShort("port", port);
+    p.putBool("apmode", s.ap_mode);
+    p.putString("ssid", s.ssid);
+    p.putString("wifipass", s.wifi_password);
+    p.putString("apssid", s.ap_ssid);
+    p.putString("appass", s.ap_password);
+    p.putString("host", s.hostname);
+    p.putUShort("port", s.port);
     if (admin_password.length()) {
         uint8_t salt[kSaltSize], hash[kHashSize];
         esp_fill_random(salt, sizeof(salt));
@@ -67,7 +76,8 @@ void save(const String& ssid, const String& wifi_password, const String& admin_p
     }
     p.end();
     load();
-    logf("config: saved (hostname %s, port %u)", g_settings.hostname.c_str(), g_settings.port);
+    logf("config: saved (%s mode, hostname %s, port %u)", g_settings.ap_mode ? "access point" : "client",
+         g_settings.hostname.c_str(), g_settings.port);
 }
 
 bool check_admin(const String& password) {

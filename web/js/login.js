@@ -8,7 +8,11 @@ async function start() {
   if (new URLSearchParams(location.search).has('out')) $('sub').textContent = 'You are logged out.';
   try {
     const state = await api('api/state');
-    if (state.mode === 'setup' || !state.has_admin) return location.replace('setup.html');
+    if (!state.has_admin) return location.replace('setup.html');
+    if (state.mode === 'setup') {
+      $('sub').textContent = 'The board could not reach its saved network and opened its setup access point. '
+        + 'Log in to use the remote here, or open Settings to change the network.';
+    }
     if (state.logged_in) return location.replace('./');
   } catch {
     $('error').textContent = 'The board does not answer.';

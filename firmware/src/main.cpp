@@ -4,8 +4,10 @@
 // browser (WebSocket /ws) and the Flipper, which it reaches through the Expansion Module protocol on the
 // GPIO header. The JSON control channel is the same as the desktop bridge's (docs/PROTOCOL.md section 2).
 //
-// Settings live in NVS. Without a working saved network the board opens a password-protected setup
-// access point with a captive setup page; the access point's password is shown on the Flipper's screen.
+// Settings live in NVS. The board either joins a Wi-Fi network (client mode) or opens its own access point
+// (access point mode). Without settings, or when the saved network does not work, it opens a
+// password-protected setup access point with a captive setup page; that password is shown on the Flipper's
+// screen.
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -24,7 +26,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.2.0";
+constexpr const char* kVersion = "0.3.0";
 constexpr const char* kProtobuf = "0.25";
 
 // UART0 of the ESP32-S2 is wired to the Flipper's USART (GPIO header pins 13 TX / 14 RX).
@@ -47,6 +49,7 @@ AsyncWebSocket ws("/ws");
 DNSServer dns;
 
 bool g_setup_mode = false;
+bool g_own_ap = false;  // access point mode: the board's own network, set up by the user
 String g_ap_ssid, g_ap_password;
 volatile uint32_t g_restart_at = 0;  // millis() at which to reboot, 0 = no reboot pending
 bool g_screen_shown = false;         // setup info is on the Flipper's screen
@@ -339,10 +342,15 @@ void handle_state(AsyncWebServerRequest* request) {
     doc["has_admin"] = s.has_admin;
     doc["hostname"] = s.hostname;
     doc["port"] = s.port;
+    doc["wifi_mode"] = s.ap_mode ? "ap" : "client";
+    doc["has_ap_password"] = s.ap_password.length() > 0;
     bool authed = session(request) >= 0;
     doc["logged_in"] = authed;
-    // The saved network's name is only told to someone who may change it.
-    if (authed || !s.has_admin) doc["ssid"] = s.ssid;
+    // Network names are only told to someone who may change them.
+    if (authed || !s.has_admin) {
+        doc["ssid"] = s.ssid;
+        doc["ap_ssid"] = s.ap_ssid;
+    }
     send_json(request, 200, doc);
 }
 
@@ -430,30 +438,46 @@ void handle_setup(AsyncWebServerRequest* request) {
             default: return send_fail(request, 401, "current admin password is wrong");
         }
     }
+    config::Settings n = s;  // fields left empty keep their saved values
+    n.ap_mode = form(request, "wifi_mode") == "ap";
     String ssid = form(request, "ssid");
     String wifi_password = form(request, "wifi_password");
+    if (ssid.length()) {
+        n.ssid = ssid;
+        // An empty password keeps the saved one for the same network (open networks: send a new name).
+        n.wifi_password = (!wifi_password.length() && ssid == s.ssid) ? s.wifi_password : wifi_password;
+    }
+    String ap_ssid = form(request, "ap_ssid"), ap_password = form(request, "ap_password");
+    if (ap_ssid.length()) n.ap_ssid = ap_ssid;
+    if (ap_password.length()) n.ap_password = ap_password;
     String admin = form(request, "admin_password");
-    String hostname = form(request, "hostname");
-    hostname.toLowerCase();
+    n.hostname = form(request, "hostname");
+    n.hostname.toLowerCase();
     long port = form(request, "port").toInt();
-    if (!wifi_password.length() && ssid == s.ssid) wifi_password = s.wifi_password;  // keep the saved one
 
-    if (ssid.length() < 1 || ssid.length() > 32) return send_fail(request, 400, "network name must be 1-32 bytes");
-    if (wifi_password.length() && (wifi_password.length() < 8 || wifi_password.length() > 63))
+    if (!n.ap_mode && !n.ssid.length()) return send_fail(request, 400, "choose a network");
+    if (n.ssid.length() > 32) return send_fail(request, 400, "network name must be 1-32 bytes");
+    if (n.wifi_password.length() && (n.wifi_password.length() < 8 || n.wifi_password.length() > 63))
         return send_fail(request, 400, "Wi-Fi password must be 8-63 characters (or empty for an open network)");
+    if (n.ap_mode && (n.ap_ssid.length() < 1 || n.ap_ssid.length() > 32))
+        return send_fail(request, 400, "access point name must be 1-32 bytes");
+    if ((n.ap_mode || ap_password.length()) && (n.ap_password.length() < 8 || n.ap_password.length() > 63))
+        return send_fail(request, 400, "access point password must be 8-63 characters");
     if (!s.has_admin && !admin.length()) return send_fail(request, 400, "an admin password is required");
     if (admin.length() && (admin.length() < config::kMinAdminPassword || admin.length() > 64))
         return send_fail(request, 400, "admin password must be 8-64 characters");
-    if (!config::valid_hostname(hostname))
+    if (!config::valid_hostname(n.hostname))
         return send_fail(request, 400, "hostname: 1-32 of a-z, 0-9 and '-', not starting or ending with '-'");
     if (port < 1 || port > 65535) return send_fail(request, 400, "port must be 1-65535");
+    n.port = (uint16_t)port;
 
-    config::save(ssid, wifi_password, admin, hostname, (uint16_t)port);
+    config::save(n, admin);
     if (admin.length()) auth::logout_all();
     JsonDocument doc;
     doc["ok"] = true;
-    doc["hostname"] = hostname;
-    doc["port"] = port;
+    doc["wifi_mode"] = n.ap_mode ? "ap" : "client";
+    doc["hostname"] = n.hostname;
+    doc["port"] = n.port;
     send_json(request, 200, doc);
     g_restart_at = millis() + 1500;
 }
@@ -526,8 +550,11 @@ void start_http(uint16_t port) {
     server->on("/api/factory-reset", HTTP_POST, handle_factory_reset);
     server->on("/api/info", HTTP_GET, handle_info);
     server->on("/api/baud", HTTP_POST, handle_baud);
-    // In setup mode the start page is the setup page.
-    server->rewrite("/", "/setup.html").setFilter([](AsyncWebServerRequest*) { return g_setup_mode; });
+    // In setup mode the start page is the setup page, until an admin password exists: then the remote can be
+    // used over the setup access point too (it asks for the login).
+    server->rewrite("/", "/setup.html").setFilter([](AsyncWebServerRequest*) {
+        return g_setup_mode && !config::get().has_admin;
+    });
     server->serveStatic("/", LittleFS, "/").setDefaultFile("index.html").setCacheControl("no-cache");
     server->onNotFound([](AsyncWebServerRequest* r) {
         // Captive portal: phones probe some well-known URL after joining; send them to the setup page.
@@ -557,7 +584,7 @@ void begin_station() {
 
 // Tries the saved network for a while. Returns true when connected.
 bool connect_saved() {
-    if (!config::complete()) return false;
+    if (!config::complete() || config::get().ap_mode) return false;
     WiFi.mode(WIFI_STA);
     WiFi.setHostname(config::get().hostname.c_str());
     WiFi.setSleep(false);  // modem sleep adds 100+ ms latency to every packet
@@ -569,6 +596,18 @@ bool connect_saved() {
         delay(100);
     }
     return false;
+}
+
+// Access point mode: the board's own network with the user's name and password, on 192.168.4.1.
+void start_own_ap() {
+    const config::Settings& s = config::get();
+    g_own_ap = true;
+    WiFi.mode(WIFI_AP_STA);  // the idle station interface lets the settings page scan for networks
+    WiFi.setSleep(false);
+    WiFi.softAPConfig(kApIp, kApIp, IPAddress(255, 255, 255, 0));
+    WiFi.softAP(s.ap_ssid.c_str(), s.ap_password.c_str());
+    WiFi.softAPsetHostname(s.hostname.c_str());
+    logf("wifi: access point mode, %u-character name, http://192.168.4.1:%u/", (unsigned)s.ap_ssid.length(), s.port);
 }
 
 void start_setup_ap() {
@@ -622,6 +661,14 @@ void setup_mode_tick() {
 
 void normal_mode_tick() {
     static uint32_t last_ok = 0, last_report = 0;
+    if (g_own_ap) {
+        if (millis() - last_report > 30000) {
+            last_report = millis();
+            logf("status: access point, %d devices, flipper %d rpc %d", WiFi.softAPgetStationNum(),
+                 expansion::flipper_up(), expansion::rpc_up());
+        }
+        return;
+    }
     if (WiFi.status() == WL_CONNECTED) {
         last_ok = millis();
         if (millis() - last_report > 30000) {
@@ -669,13 +716,19 @@ void setup() {
     WiFi.persistent(false);  // settings come from our own NVS namespace only
     on_wifi_events();
     const config::Settings& s = config::get();
-    if (connect_saved()) {
+    if (config::complete() && s.ap_mode) {
+        start_own_ap();
+        if (MDNS.begin(s.hostname.c_str())) MDNS.addService("http", "tcp", s.port);
+        start_http(s.port);
+        logf("flipper-wifi-remote %s started in access point mode", kVersion);
+    } else if (connect_saved()) {
         if (MDNS.begin(s.hostname.c_str())) MDNS.addService("http", "tcp", s.port);
         start_http(s.port);
         logf("flipper-wifi-remote %s started at http://%s.local:%u/", kVersion, s.hostname.c_str(), s.port);
     } else {
         logf(config::complete() ? "wifi: saved network not reachable, starting setup" : "not set up yet");
         start_setup_ap();
+        if (MDNS.begin(s.hostname.c_str())) MDNS.addService("http", "tcp", 80);
         start_http(80);  // phones look for the captive portal on port 80
         logf("flipper-wifi-remote %s in setup mode", kVersion);
     }
