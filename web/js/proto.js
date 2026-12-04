@@ -25,6 +25,7 @@ export const InputKey = { UP: 0, DOWN: 1, RIGHT: 2, LEFT: 3, OK: 4, BACK: 5 };
 export const InputType = { PRESS: 0, RELEASE: 1, SHORT: 2, LONG: 3, REPEAT: 4 };
 export const FileType = { FILE: 0, DIR: 1 };
 export const RebootMode = { OS: 0, DFU: 1, UPDATE: 2 };
+export const AppState = { CLOSED: 0, STARTED: 1 };
 
 export const SCHEMA = {
   Main: {
@@ -56,6 +57,7 @@ export const SCHEMA = {
     appLockStatusRequest: [17, 'Empty'],
     appLockStatusResponse: [18, 'Locked'],
     appExitRequest: [47, 'Empty'],
+    appStateResponse: [58, 'AppStateResponse'],
     appDataExchangeRequest: [65, 'DataExchange'],
     guiStartScreenStreamRequest: [20, 'Empty'],
     guiStopScreenStreamRequest: [21, 'Empty'],
@@ -82,6 +84,7 @@ export const SCHEMA = {
   AppStartRequest: { name: [1, 'string'], args: [2, 'string'] },
   Locked: { locked: [1, 'bool'] },
   DataExchange: { data: [1, 'bytes'] },
+  AppStateResponse: { state: [1, 'enum'] },
   ScreenFrame: { data: [1, 'bytes'], orientation: [2, 'enum'] },
   InputEvent: { key: [1, 'enum'], type: [2, 'enum'] },
 };

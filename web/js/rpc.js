@@ -4,14 +4,10 @@
 import {
   CommandStatus, InputKey, InputType, RebootMode, StreamDecoder, contentOf, frameMain, statusName,
 } from './proto.js';
+import { RpcError } from './errors.js';
+import { Helper } from './helper.js';
 
-export class RpcError extends Error {
-  constructor(message, status) {
-    super(message);
-    this.name = 'RpcError';
-    this.status = status;  // CommandStatus code, or undefined for transport errors
-  }
-}
+export { RpcError };
 
 /**
  * WebSocket to a backend. Reconnects automatically.
@@ -135,6 +131,7 @@ export class RpcClient extends EventTarget {
     this.pending = null;  // the one request in flight: {id, parts, resolve, reject, timer, onPart}
     this.tail = Promise.resolve();
     this.ready = false;
+    this.helper = new Helper(this);
     conn.addEventListener('binary', (e) => this._onBytes(e.detail));
     conn.addEventListener('status', (e) => this._onStatus(e.detail));
   }
@@ -236,8 +233,19 @@ export class RpcClient extends EventTarget {
     });
   }
 
-  /** Run a CLI line through the backend (caps.cli === 'native'). Resolves with the output text. */
+  /** How cli() runs: 'native' (backend), 'helper' (helper FAP) or 'none'. */
+  get cliMode() {
+    const h = this.conn.hello;
+    return (h && h.caps && h.caps.cli) || 'none';
+  }
+
+  /**
+   * Run one CLI line and resolve with the output text. The backend's hello decides the path:
+   * native passthrough, or the helper FAP over RPC app data exchange. Same result either way.
+   */
   cli(line, timeoutSec = 10) {
+    if (this.cliMode === 'helper') return this.helper.cli(line, timeoutSec);
+    if (this.cliMode !== 'native') return Promise.reject(new RpcError('this backend has no CLI'));
     return this.enqueue(async () => {
       const r = await this.conn.request({ type: 'cli', line, timeout: timeoutSec }, (timeoutSec + 10) * 1000);
       if (!r.ok) {
@@ -295,7 +303,45 @@ export class RpcClient extends EventTarget {
     await this.input(key, 'release');
   }
 
+  // ---------------------------------------------------------------- app --
+  /** True while any app holds the loader (the helper cannot start then). */
+  async appLocked() {
+    const [r] = await this.call({ appLockStatusRequest: {} });
+    return !!(r.appLockStatusResponse && r.appLockStatusResponse.locked);
+  }
+
+  appStart(name, args = '') { return this.call({ appStartRequest: { name, args } }); }
+  appExit() { return this.call({ appExitRequest: {} }); }
+  appDataExchange(data) { return this.call({ appDataExchangeRequest: { data } }); }
+
+  /** True when the desktop is keypad-locked (the device answers OK for locked, ERROR otherwise). */
+  async desktopLocked() {
+    try {
+      await this.call({ desktopIsLockedRequest: {} });
+      return true;
+    } catch (e) {
+      if (e.status === CommandStatus.ERROR) return false;
+      throw e;
+    }
+  }
+
+  desktopUnlock() { return this.call({ desktopUnlockRequest: {} }); }
+
   // ------------------------------------------------------------ storage --
+  /** Delete a file or an empty folder (recursive: also a folder with content). */
+  remove(path, recursive = false) { return this.call({ storageDeleteRequest: { path, recursive } }); }
+
+  /** Create a folder. Resolves true if created, false if it already existed. */
+  async mkdir(path) {
+    try {
+      await this.call({ storageMkdirRequest: { path } });
+      return true;
+    } catch (e) {
+      if (e.status === CommandStatus.ERROR_STORAGE_EXIST) return false;
+      throw e;
+    }
+  }
+
   async stat(path) {
     const [r] = await this.call({ storageStatRequest: { path } });
     return r.storageStatResponse ? r.storageStatResponse.file : null;
