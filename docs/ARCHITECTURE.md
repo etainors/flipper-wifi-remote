@@ -69,7 +69,8 @@ implemented in the web app.
 - An **RPC client**: command IDs, `has_next` multi-part responses, request timeouts, and a single queue so
   that commands are not interleaved.
 - **Feature modules** built on the client: screen mirror, buttons (short/long press), storage browser,
-  app launcher, generic CLI console, LED/vibration.
+  app launcher, generic CLI console, LED (colors, rainbow neon, backlight)/vibration, dolphin mood
+  (reads and rewrites `/int/.dolphin.state`, then reboots).
 - **Capability detection**: on connect, the backend reports what it supports (e.g. `cli: native`,
   `cli: helper`, `ota`), and the UI hides or adapts features accordingly.
 
@@ -78,7 +79,7 @@ implemented in the web app.
 - 純 HTML/CSS/JS，不用框架，也不需要建置步驟。以 gzip 壓縮後提供。
 - **手寫的精簡 protobuf 編解碼器**，只涵蓋用到的 RPC 訊息（保持檔案小，不需要完整的 protobuf 函式庫）。
 - **RPC 用戶端**：command ID、`has_next` 多段回應、請求逾時，以及單一佇列避免指令交錯。
-- 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED／震動。
+- 建在用戶端上的**功能模組**：畫面鏡像、按鍵（短按／長按）、檔案瀏覽、App 啟動、通用 CLI 主控台、LED（顏色、七彩霓虹、背光）／震動、海豚難過值（讀寫 `/int/.dolphin.state` 後重開機）。
 - **能力偵測**：連線時由後端回報支援哪些功能（例如 `cli: native`、`cli: helper`、`ota`），介面依此隱藏或調整功能。
 
 ### 3.2 Wire format between browser and backend / 瀏覽器與後端之間的格式

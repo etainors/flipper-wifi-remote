@@ -49,6 +49,8 @@ a.btn { text-decoration: none; display: inline-block; }
   background: #ff8200; box-shadow: inset 0 0 12px #0004;
 }
 #screen.stale { filter: grayscale(.7) brightness(.85); }
+#screen.bl-off { filter: brightness(.4) saturate(.5); }
+#screen.stale.bl-off { filter: grayscale(.7) brightness(.35); }
 #dot {
   position: absolute; left: 612px; top: 286px; width: 11px; height: 11px; border-radius: 50%;
   background: #333; box-shadow: inset 0 1px 2px #000c; transition: background .15s, box-shadow .15s;

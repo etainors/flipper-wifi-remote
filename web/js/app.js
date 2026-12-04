@@ -40,7 +40,7 @@ conn.addEventListener('hello', (e) => {
   $('cli-form').hidden = mode === 'none';
   $('cli-hint-native').hidden = mode !== 'native';
   $('cli-hint-helper').hidden = mode !== 'helper';
-  for (const id of ['led-set', 'led-off', 'neon', 'vibro']) $(id).disabled = mode === 'none';
+  for (const id of ['led-set', 'led-off', 'neon', 'vibro', 'bl-on', 'bl-off']) $(id).disabled = mode === 'none';
   document.querySelectorAll('.sw').forEach((b) => { b.disabled = mode === 'none'; });
 });
 // The backend wants a login (Wi-Fi board): no token, an expired one, or we were logged out.
@@ -89,6 +89,7 @@ function send(key, type) {
 }
 function keyDown(key) {
   if (held[key]) return;
+  $('screen').classList.remove('bl-off');  // any key lights the Flipper's backlight
   if (neon) keyGate = stopNeon(true);
   send(key, 'press');
   const h = { long: false };
@@ -397,6 +398,19 @@ $('led-off').addEventListener('click', async () => {
   if (neon) await stopNeon();
   else setLed(0, 0, 0);
 });
+async function setBacklight(on) {
+  ledStatus('…');
+  try {
+    const out = await runCli(`led bl ${on ? 255 : 0}`);
+    if (out.trim()) throw new Error(out.trim());
+    $('screen').classList.toggle('bl-off', !on);
+    ledStatus(on ? 'backlight on' : 'backlight off');
+  } catch (err) {
+    ledStatus(`backlight: ${err.message}`);
+  }
+}
+$('bl-on').addEventListener('click', () => setBacklight(true));
+$('bl-off').addEventListener('click', () => setBacklight(false));
 $('vibro').addEventListener('click', async () => {
   ledStatus('…');
   try {
