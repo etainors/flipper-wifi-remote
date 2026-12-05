@@ -35,6 +35,7 @@ const JobType kJobs[] = {
     {"fox", fox_run, fox_leaves, 310},
     {"csi", csi_run, csi_leaves, 130},
     {"ftm", ftm_run, ftm_leaves, 40},
+    {"mac", mac_run, mac_leaves, 20},
 };
 
 }  // namespace

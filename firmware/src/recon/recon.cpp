@@ -165,6 +165,7 @@ void handle_status(AsyncWebServerRequest* req) {
     doc["heap_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     JsonObject net = doc["network"].to<JsonObject>();
     net["mode"] = own_ap_mode() ? "ap" : "client";
+    mac_info(net);
     net["connected"] = station_connected();
     net["channel"] = home_channel();
     if (!own_ap_mode()) {

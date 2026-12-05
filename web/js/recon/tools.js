@@ -90,5 +90,24 @@ export function initTools(ctx) {
     clearInterval(timer);
     if ($('w-rssi-live').checked) { drawRssi(); timer = setInterval(drawRssi, 2000); }
   });
-  document.querySelector('#w-sub [data-sub="tools"]').addEventListener('click', drawRssi);
+  async function showMac() {
+    const st = await ctx.api('api/recon').catch(() => ({}));
+    const n = st.network;
+    if (!n || !n.mac) return;
+    $('w-mac-now').textContent = n.mac_changed ? `${n.mac} (random; original ${n.mac_factory})` : `${n.mac} (original)`;
+  }
+
+  async function changeMac(action) {
+    const byIp = /^[0-9.]+$/.test(location.hostname);
+    if (!confirm(`The board drops off its network for a few seconds to change its address.` +
+      (byIp ? ' This page was opened by IP address and may lose the board: open it by its .local name instead.' : '') +
+      ' Go ahead?')) return;
+    const r = await ctx.run('mac', { action });
+    if (!r) ctx.status('The board probably has a new IP address: reload this page by its .local name.', 'bad');
+    showMac();
+  }
+  $('w-mac-random').addEventListener('click', () => changeMac('random'));
+  $('w-mac-restore').addEventListener('click', () => changeMac('restore'));
+
+  document.querySelector('#w-sub [data-sub="tools"]').addEventListener('click', () => { drawRssi(); showMac(); });
 }

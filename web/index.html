@@ -339,6 +339,15 @@
       <span class="note" id="w-rssi-note"></span>
     </div>
     <p class="hint">Lines at -60 and -80 dBm. Range shown: -100 to -30 dBm.</p>
+    <h3>Board MAC address</h3>
+    <div class="row">
+      <span class="note" id="w-mac-now">—</span>
+      <button id="w-mac-random" data-run>Random MAC</button>
+      <button id="w-mac-restore" data-run>Restore original</button>
+    </div>
+    <p class="hint">The board reconnects with the new address for a few seconds, and the router may give it a new IP:
+      open this page by its <code>.local</code> name so it finds the board again. Not saved: a restart brings back
+      the original address.</p>
   </div>
 </section>
 

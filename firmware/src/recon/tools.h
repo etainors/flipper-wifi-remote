@@ -47,6 +47,9 @@ int csi_leaves(const JsonDocument& p, String& why);
 void csi_run(Ctx& ctx);
 int ftm_leaves(const JsonDocument& p, String& why);
 void ftm_run(Ctx& ctx);
+int mac_leaves(const JsonDocument& p, String& why);
+void mac_run(Ctx& ctx);
+void mac_info(JsonObject out);  // current and factory MAC of the board's own interface
 
 // Diagnostics outside jobs (diag.cpp)
 void rssi_tick(bool radio_busy);         // 1 Hz sample of the board's own connection
