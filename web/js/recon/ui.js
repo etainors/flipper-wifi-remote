@@ -118,6 +118,7 @@ export function fillTable(id, cols, rows, { select, empty = 'Nothing yet.' } = {
       else td.textContent = v === undefined || v === null ? '' : String(v);
       if (c.num) td.className = 'num';
       if (c.title) td.title = c.title(row) || '';
+      else if (td.textContent.length > 24) td.title = td.textContent;  // long cells are cut with an ellipsis
     }
   }
 }
