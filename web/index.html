@@ -137,6 +137,7 @@
 <section id="tab-wifi" class="tab">
   <nav class="subtabs" id="w-sub">
     <button data-sub="networks" class="on">Networks</button>
+    <button data-sub="lan">LAN</button>
   </nav>
   <div class="row wstatus"><span class="note" id="w-status"></span><button id="w-stop" class="danger" hidden>Stop</button></div>
 
@@ -178,6 +179,38 @@
     </div>
     <p class="hint">Every access point seen by a scan or in monitor mode is logged on the board (up to 4000
       entries, kept until it restarts). Use the tools only on networks you own or may test.</p>
+  </div>
+
+  <div class="sub" id="w-lan">
+    <div class="row">
+      <button id="w-ping" data-run>Ping sweep</button>
+      <button id="w-arp" data-run>ARP sweep</button>
+      <button id="w-names" data-run>Identify devices</button>
+      <span class="count" id="w-host-count"></span>
+    </div>
+    <p class="hint">Sweeps cover the board's own network (at most the 254 addresses around it). ARP also finds
+      devices that ignore ping. "Identify devices" asks for names the way phones and computers do (mDNS,
+      UPnP, NetBIOS).</p>
+    <div class="scroll"><table class="wtable" id="w-hosts"><tbody></tbody></table></div>
+    <div class="row">
+      <input id="w-host-ip" placeholder="Add host (IPv4)" size="16" spellcheck="false">
+      <button id="w-host-add">Add host</button>
+    </div>
+    <h3>Ports</h3>
+    <div class="row">
+      <input id="w-pt-ip" placeholder="IP (or tick a host)" size="15" spellcheck="false">
+      <select id="w-pt-spec">
+        <option value="common">Common services</option>
+        <option value="all">All ports</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <input id="w-pt-custom" placeholder="22,80,8000-8100" size="14" hidden spellcheck="false">
+      <label class="opt"><input type="checkbox" id="w-pt-banners" checked> Read what services say</label>
+      <button id="w-pt-run" data-run>Scan ports</button>
+    </div>
+    <p class="note" id="w-pt-title"></p>
+    <div class="scroll"><table class="wtable" id="w-ports"><tbody></tbody></table></div>
+    <p class="hint">Only connects and reads the greeting (or the title of a web page); it sends nothing else.</p>
   </div>
 </section>
 

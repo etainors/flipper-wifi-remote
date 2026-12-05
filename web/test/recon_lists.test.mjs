@@ -80,3 +80,14 @@ test('OUI table parsing and lookup', () => {
   assert.equal(vendorOf('02:11:22:33:44:55', map), 'random');
   assert.equal(vendorOf('00:00:01:00:00:00', map), '');
 });
+
+import { namedHosts, portInfo, hostLabel } from '../js/recon/lan.js';
+
+test('LAN helpers: names job result, port info, host label', () => {
+  const hosts = namedHosts({ hosts: { '192.0.2.7': { hostname: 'tv.local', services: ['googlecast'], upnp: ['MediaRenderer'], model: 'Box' } } });
+  assert.equal(hosts[0].ip, '192.0.2.7');
+  assert.deepEqual(hostLabel(hosts[0]), { name: 'tv', model: 'Box', kind: 'googlecast, MediaRenderer' });
+  assert.equal(portInfo({ http: { status: 'HTTP/1.0 200 OK', server: 'httpd', title: 'Router' } }), '"Router" · httpd · HTTP/1.0 200 OK');
+  assert.equal(portInfo({ banner: 'SSH-2.0-OpenSSH_9' }), 'SSH-2.0-OpenSSH_9');
+  assert.equal(portInfo({ tls: true }), 'TLS');
+});

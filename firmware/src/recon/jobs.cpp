@@ -24,6 +24,10 @@ void test_run(Ctx& ctx) {
 const JobType kJobs[] = {
     {"radio-test", test_run, test_leaves, 70},
     {"scan", scan_run, scan_leaves, 60},
+    {"ping", ping_run, ping_leaves, 60},
+    {"arp", arp_run, arp_leaves, 120},
+    {"ports", ports_run, ports_leaves, 3600},
+    {"names", names_run, names_leaves, 90},
 };
 
 }  // namespace

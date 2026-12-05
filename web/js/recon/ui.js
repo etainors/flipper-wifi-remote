@@ -6,6 +6,7 @@ import { api } from '../session.js';
 import { ReconClient, ReconError, phaseText } from './client.js';
 import { Lists } from './lists.js';
 import { initNetworks } from './networks.js';
+import { initLan } from './lan.js';
 import { loadVendors } from './vendor.js';
 
 const STORE = 'fwr-recon-lists';
@@ -167,6 +168,7 @@ export function initRecon(conn) {
     document.querySelectorAll('#tab-wifi .sub').forEach((s) => s.classList.toggle('on', s.id === `w-${b.dataset.sub}`));
   }));
   initNetworks(ctx);
+  initLan(ctx);
   renderAll();
   loadVendors(renderAll);
   client.status().then((s) => {

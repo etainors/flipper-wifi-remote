@@ -25,5 +25,13 @@ bool log_line(size_t index, String& out);
 // Jobs: <name>_leaves() and <name>_run() as in jobs.h.
 int scan_leaves(const JsonDocument& p, String& why);
 void scan_run(Ctx& ctx);
+int ping_leaves(const JsonDocument& p, String& why);
+void ping_run(Ctx& ctx);
+int arp_leaves(const JsonDocument& p, String& why);
+void arp_run(Ctx& ctx);
+int ports_leaves(const JsonDocument& p, String& why);
+void ports_run(Ctx& ctx);
+int names_leaves(const JsonDocument& p, String& why);
+void names_run(Ctx& ctx);
 
 }  // namespace recon
