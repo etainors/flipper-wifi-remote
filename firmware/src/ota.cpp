@@ -407,6 +407,7 @@ void describe(JsonObject out) {
     out["rollback_possible"] = esp_ota_check_rollback_is_possible();
     if (const esp_partition_t* a = assets_partition()) out["assets_size"] = a->size;
     out["busy"] = g_up.req != nullptr;
+    out["uptime_ms"] = millis();  // tells a fresh boot from the image that was running before
 }
 
 void add_routes(AsyncWebServer* server, SessionFn session) {
