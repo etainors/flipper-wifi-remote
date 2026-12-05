@@ -74,6 +74,22 @@
     <div class="ok-box" id="done-text"></div>
   </div>
 
+  <div class="card" id="updates" hidden>
+    <h2>Updates</h2>
+    <div class="fwinfo" id="fw-info">Loading…</div>
+    <label class="field"><span>Firmware (<code>firmware.bin</code>) or web app (<code>littlefs.bin</code>)</span>
+      <input id="ota-file" type="file" accept=".bin,application/octet-stream"></label>
+    <div class="row">
+      <select id="ota-target">
+        <option value="firmware">Firmware → other slot, then restart</option>
+        <option value="assets">Web app → replace files</option>
+      </select>
+      <button type="button" id="ota-go" disabled>Upload</button>
+    </div>
+    <progress id="ota-progress" max="1" value="0" hidden></progress>
+    <p class="note" id="ota-status"></p>
+  </div>
+
   <div class="card" id="more" hidden>
     <h2>More</h2>
     <div class="row">

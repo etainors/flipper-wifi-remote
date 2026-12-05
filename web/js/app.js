@@ -6,6 +6,7 @@ import { Screen } from './screen.js';
 import { HELPER_PATH } from './helper.js';
 import { getToken, logout } from './session.js';
 import { neonColor } from './neon.js';
+import { otaText } from './ota.js';
 import { BUTTHURT_MAX, DOLPHIN_PATH, moodText, parseDolphin, withButthurt } from './dolphin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -78,6 +79,10 @@ $('logout').addEventListener('click', async () => {
   conn.close();
   await logout();
   location.replace('login.html?out=1');
+});
+
+conn.addEventListener('control', (e) => {
+  if (e.detail.type === 'ota') message(otaText(e.detail));  // an update started from the setup page or deploy
 });
 
 conn.addEventListener('status', (e) => {

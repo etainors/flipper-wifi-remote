@@ -1,7 +1,8 @@
 // Setup page: Wi-Fi network, admin password, hostname and HTTP port (POST /api/setup).
 // Opens from the setup access point (captive page) and, after login, from the remote's Settings button.
 
-import { api, errorText, setToken } from './session.js';
+import { api, errorText, getToken, setToken } from './session.js';
+import { firmwareText, guessTarget, upload, waitForConfirmed } from './ota.js';
 
 const $ = (id) => document.getElementById(id);
 const OTHER = '\u0000other';
@@ -82,6 +83,7 @@ async function start() {
   $('hostname').value = state.hostname || 'flipper';
   $('port').value = state.port || 80;
   $('more').hidden = !state.logged_in;
+  if (state.logged_in) showFirmware();
   $('form').hidden = false;
   scan(false);
 }
@@ -163,6 +165,67 @@ $('reset').addEventListener('click', async () => {
   $('done-text').textContent = 'Settings erased. The board restarts and opens its setup access point; '
     + 'its name and password are shown on the Flipper\'s screen (press any Flipper key to close it, '
     + 'press the board\'s BOOT button briefly to show it again).';
+});
+
+// ---- updates over Wi-Fi (firmware OTA and web app image) ----
+let otaInfo = null;
+
+async function showFirmware() {
+  const r = await api('api/ota').catch(() => ({}));
+  if (!r.version) return;  // backend without updates
+  otaInfo = r;
+  $('updates').hidden = false;
+  $('fw-info').textContent = firmwareText(r).join('\n');
+}
+
+function otaStatus(text, kind = '') {
+  $('ota-status').textContent = text;
+  $('ota-status').className = `note ${kind}`;
+}
+
+$('ota-file').addEventListener('change', () => {
+  const f = $('ota-file').files[0];
+  $('ota-go').disabled = !f;
+  if (f) $('ota-target').value = guessTarget(f, otaInfo && otaInfo.assets_size);
+  otaStatus('');
+});
+
+$('ota-go').addEventListener('click', async () => {
+  const file = $('ota-file').files[0];
+  const target = $('ota-target').value;
+  if (!file) return;
+  const what = target === 'assets' ? 'web app' : 'firmware';
+  if (target === 'firmware' && !confirm(`Upload ${file.name} to slot ${otaInfo.other ? otaInfo.other.slot : '?'} and restart into it? `
+      + 'If it does not start properly, the board goes back to the current firmware by itself.')) return;
+  $('ota-go').disabled = true;
+  const bar = $('ota-progress');
+  bar.hidden = false;
+  bar.value = 0;
+  otaStatus(`Uploading the ${what}…`);
+  try {
+    const r = await upload(target, file, {
+      token: getToken(),
+      onProgress: (done, total) => {
+        bar.value = done / total;
+        otaStatus(done < total ? `Uploading the ${what}… ${Math.floor((100 * done) / total)} %` : 'Verifying…');
+      },
+    });
+    if (!r.ok) { otaStatus(`Update failed: ${errorText(r)}`, 'bad'); return; }
+    if (!r.reboot) {
+      otaStatus('Web app replaced. Reload the remote page to use it.', 'good');
+      return;
+    }
+    otaStatus(`Firmware ${r.version || ''} written to ${r.slot}. The board restarts…`);
+    const info = await waitForConfirmed((text) => otaStatus(text));
+    await showFirmware();
+    if (info.running === r.slot) otaStatus(`Now running ${info.version} from ${info.running}.`, 'good');
+    else otaStatus(`The board went back to ${info.version} in ${info.running}: the new firmware did not confirm itself.`, 'bad');
+  } catch (err) {
+    otaStatus(`Update failed: ${err.message}`, 'bad');
+  } finally {
+    $('ota-go').disabled = false;
+    bar.hidden = true;
+  }
 });
 
 start();

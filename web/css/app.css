@@ -153,6 +153,11 @@ a.btn { text-decoration: none; display: inline-block; }
 .ok-box { background: #e8f5e9; border: 1px solid #a5d6a7; border-radius: 8px; padding: 10px; font-size: 14px; }
 .ok-box code { font-size: 15px; font-weight: 600; word-break: break-all; }
 .netrow { display: flex; gap: 8px; }
+.fwinfo { font-size: 13px; line-height: 1.5; margin: 0 0 12px; white-space: pre-line; }
+#ota-progress { width: 100%; margin: 10px 0 0; }
+.note { font-size: 13px; margin: 8px 0 0; min-height: 1em; }
+.note.bad { color: #b3261e; }
+.note.good { color: #2e7d32; }
 .netrow select { flex: 1; }
 
 /* ---- phones: upright device, bigger touch targets (desktop layout above is unchanged) ---- */
