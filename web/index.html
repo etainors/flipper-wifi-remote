@@ -89,6 +89,17 @@
     <button id="d-refresh">Refresh</button>
     <button id="d-reboot" class="danger">Reboot</button>
   </div>
+  <div id="board" hidden>
+  <h3>Wi-Fi board</h3>
+  <table id="b-table" class="dtable"><tbody></tbody></table>
+  <details id="b-link"><summary id="b-link-sum">Flipper link</summary>
+    <table id="b-link-table" class="dtable"><tbody></tbody></table>
+    <p class="hint">Counters since the board started. Error counters other than zero are shown in red.</p>
+  </details>
+  <p class="note" id="b-restart"></p>
+  <details id="b-restart-more" hidden><summary>Log before that restart</summary><pre id="b-restart-log"></pre></details>
+  <div class="row"><button id="b-refresh">Refresh</button></div>
+  </div>
   <h3>LED and vibration</h3>
   <div class="row" id="swatches">
     <button class="sw" style="background:#f00" data-c="255,0,0" title="Red"></button>

@@ -107,15 +107,15 @@ a.btn { text-decoration: none; display: inline-block; }
 
 #f-path { flex: 1; min-width: 200px; font-family: ui-monospace, Menlo, monospace; }
 #f-status { font-size: 12px; color: var(--mute); }
-#f-table, #d-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+#f-table, #d-table, .dtable { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
 #f-table th { text-align: left; font-weight: 600; color: var(--mute); border-bottom: 1px solid #eee; padding: 4px 6px; }
-#f-table td, #d-table td { padding: 4px 6px; border-bottom: 1px solid #f3f3f3; }
+#f-table td, #d-table td, .dtable td { padding: 4px 6px; border-bottom: 1px solid #f3f3f3; }
 #f-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 #f-table a { color: var(--ink); text-decoration: none; cursor: pointer; }
 #f-table a:hover { text-decoration: underline; }
 #f-table tr.is-dir a { color: var(--or2); font-weight: 600; }
-#d-table td:first-child { color: var(--mute); width: 40%; font-family: ui-monospace, Menlo, monospace; }
-#d-table td:last-child { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+#d-table td:first-child, .dtable td:first-child { color: var(--mute); width: 40%; font-family: ui-monospace, Menlo, monospace; }
+#d-table td:last-child, .dtable td:last-child { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
 
 #cli-out {
   height: 320px; overflow: auto; margin: 0 0 10px; padding: 10px; background: #1e1e1e; color: #ddd;
@@ -209,7 +209,7 @@ h3 .count:not(:empty)::before { content: "· "; }
   #f-path { min-width: 0; flex-basis: 100%; order: -1; }
   #cli-out { height: 240px; }
   #cli-line { min-width: 0; }
-  #d-table td:first-child { width: 45%; }
+  #d-table td:first-child, .dtable td:first-child { width: 45%; }
 }
 
 #neon.on { background: linear-gradient(90deg, #f44, #f4f, #44f, #4ff, #4f4, #ff4); color: #000; font-weight: 600; }
@@ -225,3 +225,8 @@ body.viewer #takeover { background: var(--or); color: #fff; border-color: var(--
 #tab-wifi .meter { height: 14px; background: rgba(127,127,127,.15); border-radius: 7px; overflow: hidden; margin: 6px 0; }
 #tab-wifi .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #c33, #db3, #3a3); transition: width .3s; }
 #tab-wifi .big { font-size: 28px; font-weight: 600; margin: 2px 0; }
+
+.dtable td.bad { color: #b3261e; }
+#board details { margin-top: 8px; font-size: 13px; }
+#board summary { cursor: pointer; }
+#b-restart-log { max-height: 16em; overflow: auto; font-size: 11px; background: #f6f6f6; padding: 6px; white-space: pre-wrap; word-break: break-all; }

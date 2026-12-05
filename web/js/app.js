@@ -9,6 +9,7 @@ import { neonColor } from './neon.js';
 import { otaText } from './ota.js';
 import { initRecon } from './recon/ui.js';
 import { initBoardLed } from './boardled.js';
+import { initBoardInfo } from './boardinfo.js';
 import { BUTTHURT_MAX, DOLPHIN_PATH, moodText, parseDolphin, withButthurt } from './dolphin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -506,6 +507,7 @@ async function setLed(r, g, b) {
 // one `led` command. Any Flipper key, Set LED and LED off stop it; Vibrate does not.
 let neon = null;  // {on, done, updates, t0, failed}
 let boardLed = null;  // Wi-Fi board's own LED (boardled.js), when the backend has one
+let boardInfo = null;  // Wi-Fi board health on the Device tab (boardinfo.js), when the backend is the board
 // Set while the neon runs. A page closed or reloaded mid-neon leaves the Flipper LED on its last color and
 // the board's neon running on its own: the next page load switches both back.
 const NEON_LEFT = 'fwr-neon-running';
@@ -713,6 +715,10 @@ const DEVICE_KEYS = [
 ];
 
 async function loadDevice() {
+  if (conn.hello && conn.hello.caps && 'recon' in conn.hello.caps) {  // Wi-Fi board: its own section, also
+    if (!boardInfo) boardInfo = initBoardInfo($);                     // when the Flipper does not answer
+    boardInfo.load();
+  }
   try {
     const [info, proto] = [await rpc.deviceInfo(), await rpc.protobufVersion()];
     deviceName = info.hardware_name || 'Flipper';
@@ -724,11 +730,6 @@ async function loadDevice() {
     const rows = DEVICE_KEYS.filter((k) => k in info).map((k) => [k, info[k]]);
     rows.push(['protobuf (device)', proto]);
     if (conn.hello) rows.push(['backend', `${conn.hello.backend} ${conn.hello.version}`]);
-    if (conn.hello && conn.hello.caps && 'recon' in conn.hello.caps) {  // Wi-Fi board: chip temperature
-      const b = await fetch('api/info', { headers: { Authorization: `Bearer ${getToken()}` }, cache: 'no-store' })
-        .then((r) => r.json()).catch(() => ({}));
-      if (typeof b.temperature_c === 'number') rows.push(['board temperature', `${b.temperature_c.toFixed(1)} °C`]);
-    }
     for (const [k, v] of rows) {
       const tr = document.createElement('tr');
       const a = document.createElement('td'); a.textContent = k;
