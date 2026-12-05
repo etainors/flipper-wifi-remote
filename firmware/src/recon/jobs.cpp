@@ -28,6 +28,9 @@ const JobType kJobs[] = {
     {"arp", arp_run, arp_leaves, 120},
     {"ports", ports_run, ports_leaves, 3600},
     {"names", names_run, names_leaves, 90},
+    {"dns", dns_run, dns_leaves, 30},
+    {"trace", trace_run, trace_leaves, 120},
+    {"check", check_run, check_leaves, 60},
 };
 
 }  // namespace

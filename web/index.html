@@ -138,6 +138,7 @@
   <nav class="subtabs" id="w-sub">
     <button data-sub="networks" class="on">Networks</button>
     <button data-sub="lan">LAN</button>
+    <button data-sub="tools">Tools</button>
   </nav>
   <div class="row wstatus"><span class="note" id="w-status"></span><button id="w-stop" class="danger" hidden>Stop</button></div>
 
@@ -211,6 +212,44 @@
     <p class="note" id="w-pt-title"></p>
     <div class="scroll"><table class="wtable" id="w-ports"><tbody></tbody></table></div>
     <p class="hint">Only connects and reads the greeting (or the title of a web page); it sends nothing else.</p>
+    <h3>Wake-on-LAN</h3>
+    <div class="row">
+      <input id="w-wol-mac" placeholder="MAC AA:BB:CC:DD:EE:FF (or tick a host)" size="24" spellcheck="false">
+      <button id="w-wol">Wake</button>
+    </div>
+    <p class="hint">Sends a magic packet to the board's network. The computer must have Wake-on-LAN turned on.</p>
+  </div>
+
+  <div class="sub" id="w-tools">
+    <h3>Connectivity</h3>
+    <div class="row">
+      <input id="w-check-name" placeholder="example.com" size="18" spellcheck="false">
+      <button id="w-check-run" data-run>Check</button>
+    </div>
+    <pre class="out" id="w-check-out"></pre>
+    <p class="hint">Pings the router, looks the name up and connects to its HTTPS port three times.</p>
+    <h3>DNS lookup</h3>
+    <div class="row">
+      <input id="w-dns-name" placeholder="host name" size="22" spellcheck="false">
+      <button id="w-dns-run" data-run>Look up</button>
+    </div>
+    <pre class="out" id="w-dns-out"></pre>
+    <h3>Traceroute</h3>
+    <div class="row">
+      <input id="w-trace-host" placeholder="host name or IP" size="22" spellcheck="false">
+      <button id="w-trace-run" data-run>Trace</button>
+    </div>
+    <pre class="out" id="w-trace-out"></pre>
+    <h3>Signal of the board's connection</h3>
+    <svg class="rssi" viewBox="0 0 300 100" preserveAspectRatio="none">
+      <line x1="0" x2="300" y1="42.9" y2="42.9" class="grid"/><line x1="0" x2="300" y1="71.4" y2="71.4" class="grid"/>
+      <path id="w-rssi-line"/>
+    </svg>
+    <div class="row">
+      <label class="opt"><input type="checkbox" id="w-rssi-live"> Live</label>
+      <span class="note" id="w-rssi-note"></span>
+    </div>
+    <p class="hint">Lines at -60 and -80 dBm. Range shown: -100 to -30 dBm.</p>
   </div>
 </section>
 

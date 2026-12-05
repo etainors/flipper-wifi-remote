@@ -91,3 +91,18 @@ test('LAN helpers: names job result, port info, host label', () => {
   assert.equal(portInfo({ banner: 'SSH-2.0-OpenSSH_9' }), 'SSH-2.0-OpenSSH_9');
   assert.equal(portInfo({ tls: true }), 'TLS');
 });
+
+import { rssiPath, checkText, traceText } from '../js/recon/tools.js';
+
+test('tools helpers: RSSI path with gaps, check and trace text', () => {
+  assert.equal(rssiPath([-30, null, -100], 100, 10), 'M0.0,0.0M100.0,10.0');
+  assert.equal(rssiPath([], 100, 10), '');
+  const t = checkText({ gateway: { ip: '192.0.2.1', replies: 5, sent: 5, min: 1, avg: 2, max: 3 },
+    dns: { name: 'example.com', dns_servers: ['192.0.2.1'], ok: true, ip: '198.51.100.1', ms: 4 },
+    tcp: { port: 443, ms: [10, null, 12] } });
+  assert.match(t, /5\/5 replies, 1\/2\/3 ms/);
+  assert.match(t, /2\/3, 10 \/ 12 ms/);
+  const tr = traceText({ host: 'h', ip: '198.51.100.1', reached: false, hops: [{ ttl: 1, ip: '192.0.2.1', ms: [1, null, 2] }, { ttl: 2, ms: [null, null, null] }] });
+  assert.match(tr, / 1  192\.0\.2\.1 +1 ms {2}\* {2}2 ms/);
+  assert.match(tr, /not reached/);
+});

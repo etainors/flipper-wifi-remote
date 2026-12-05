@@ -705,6 +705,11 @@ async function loadDevice() {
     const rows = DEVICE_KEYS.filter((k) => k in info).map((k) => [k, info[k]]);
     rows.push(['protobuf (device)', proto]);
     if (conn.hello) rows.push(['backend', `${conn.hello.backend} ${conn.hello.version}`]);
+    if (conn.hello && conn.hello.caps && 'recon' in conn.hello.caps) {  // Wi-Fi board: chip temperature
+      const b = await fetch('api/info', { headers: { Authorization: `Bearer ${getToken()}` }, cache: 'no-store' })
+        .then((r) => r.json()).catch(() => ({}));
+      if (typeof b.temperature_c === 'number') rows.push(['board temperature', `${b.temperature_c.toFixed(1)} °C`]);
+    }
     for (const [k, v] of rows) {
       const tr = document.createElement('tr');
       const a = document.createElement('td'); a.textContent = k;

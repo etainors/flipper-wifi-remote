@@ -215,3 +215,8 @@ a.btn { text-decoration: none; display: inline-block; }
 /* Viewer: another client is in control; the screen stays live, the controls are disabled (inert). */
 body.viewer #disc, body.viewer #back, body.viewer .tab, body.viewer #auto-unlock-opt { opacity: .4; }
 body.viewer #takeover { background: var(--or); color: #fff; border-color: var(--or2); }
+
+#tab-wifi pre.out { white-space: pre-wrap; font-size: 12px; margin: 4px 0; min-height: 1em; }
+#tab-wifi svg.rssi { width: 100%; height: 120px; background: rgba(127,127,127,.08); border-radius: 6px; }
+#tab-wifi svg.rssi path { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#tab-wifi svg.rssi .grid { stroke: rgba(127,127,127,.4); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }

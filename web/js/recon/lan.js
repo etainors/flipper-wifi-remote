@@ -95,6 +95,17 @@ export function initLan(ctx) {
     if (ctx.busy && ctx.busy.job === 'ports' && m.open) ctx.status(`Port scan: ${m.open} is open…`);
   });
 
+  $('w-wol').addEventListener('click', async () => {
+    let mac = $('w-wol-mac').value.trim();
+    if (!mac) {
+      const sel = lists.selected('hosts').find((h) => h.mac);
+      if (sel) mac = sel.mac;
+      $('w-wol-mac').value = mac;
+    }
+    const r = await ctx.api('api/recon/wol', { method: 'POST', form: { mac } }).catch(() => ({}));
+    ctx.status(r.ok ? `Magic packet sent to ${mac}.` : `Wake: ${r.error || 'failed'}`, r.ok ? 'good' : 'bad');
+  });
+
   $('w-pt-run').addEventListener('click', async () => {
     let ip = $('w-pt-ip').value.trim();
     if (!ip) {

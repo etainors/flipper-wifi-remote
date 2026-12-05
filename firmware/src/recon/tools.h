@@ -33,5 +33,16 @@ int ports_leaves(const JsonDocument& p, String& why);
 void ports_run(Ctx& ctx);
 int names_leaves(const JsonDocument& p, String& why);
 void names_run(Ctx& ctx);
+int dns_leaves(const JsonDocument& p, String& why);
+void dns_run(Ctx& ctx);
+int trace_leaves(const JsonDocument& p, String& why);
+void trace_run(Ctx& ctx);
+int check_leaves(const JsonDocument& p, String& why);
+void check_run(Ctx& ctx);
+
+// Diagnostics outside jobs (diag.cpp)
+void rssi_tick(bool radio_busy);         // 1 Hz sample of the board's own connection
+void rssi_history(JsonDocument& out);    // {interval_ms, uptime_ms, samples: [dBm|null, oldest first]}
+bool wol_send(const char* mac, String& why);
 
 }  // namespace recon

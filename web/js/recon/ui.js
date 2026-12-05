@@ -7,6 +7,7 @@ import { ReconClient, ReconError, phaseText } from './client.js';
 import { Lists } from './lists.js';
 import { initNetworks } from './networks.js';
 import { initLan } from './lan.js';
+import { initTools } from './tools.js';
 import { loadVendors } from './vendor.js';
 
 const STORE = 'fwr-recon-lists';
@@ -169,6 +170,7 @@ export function initRecon(conn) {
   }));
   initNetworks(ctx);
   initLan(ctx);
+  initTools(ctx);
   renderAll();
   loadVendors(renderAll);
   client.status().then((s) => {

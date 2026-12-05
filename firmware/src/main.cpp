@@ -816,6 +816,7 @@ void setup_mode_tick() {
 
 void normal_mode_tick() {
     static uint32_t last_ok = 0, last_report = 0;
+    recon::tick();
     if (recon::radio_busy()) {  // a Wi-Fi tool has the radio; the offline timer starts again afterwards
         last_ok = millis();
         return;

@@ -339,6 +339,23 @@ void handle_log_clear(AsyncWebServerRequest* req) {
     send(req, 200, doc);
 }
 
+void handle_rssi(AsyncWebServerRequest* req) {
+    if (!authorized(req)) return;
+    JsonDocument doc;
+    doc["ok"] = true;
+    rssi_history(doc);
+    send(req, 200, doc);
+}
+
+void handle_wol(AsyncWebServerRequest* req) {
+    if (!authorized(req)) return;
+    String why;
+    if (!wol_send(param(req, "mac").c_str(), why)) return send_error(req, 400, why.c_str());
+    JsonDocument doc;
+    doc["ok"] = true;
+    send(req, 200, doc);
+}
+
 }  // namespace
 
 void Ctx::event(JsonDocument& doc) {
@@ -362,11 +379,13 @@ void add_routes(AsyncWebServer* server, SessionFn session) {
     server->on("/api/recon/stop", HTTP_POST, handle_stop);
     server->on("/api/recon/log/clear", HTTP_POST, handle_log_clear);  // before its prefix "/api/recon/log"
     server->on("/api/recon/log", HTTP_GET, handle_log);
+    server->on("/api/recon/rssi", HTTP_GET, handle_rssi);
+    server->on("/api/recon/wol", HTTP_POST, handle_wol);
     // Last: the server matches "/api/recon" as a prefix of every path above.
     server->on("/api/recon", HTTP_GET, handle_status);
 }
 
-void tick() {}
+void tick() { rssi_tick(g_radio_busy); }
 
 bool enabled() { return config::get().recon; }
 bool radio_busy() { return g_radio_busy; }
