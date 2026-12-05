@@ -8,6 +8,7 @@ import { Lists } from './lists.js';
 import { initNetworks } from './networks.js';
 import { initLan } from './lan.js';
 import { initTools } from './tools.js';
+import { initMonitor } from './monitor.js';
 import { loadVendors } from './vendor.js';
 
 const STORE = 'fwr-recon-lists';
@@ -169,6 +170,7 @@ export function initRecon(conn) {
     document.querySelectorAll('#tab-wifi .sub').forEach((s) => s.classList.toggle('on', s.id === `w-${b.dataset.sub}`));
   }));
   initNetworks(ctx);
+  initMonitor(ctx);
   initLan(ctx);
   initTools(ctx);
   renderAll();

@@ -39,6 +39,8 @@ int trace_leaves(const JsonDocument& p, String& why);
 void trace_run(Ctx& ctx);
 int check_leaves(const JsonDocument& p, String& why);
 void check_run(Ctx& ctx);
+int monitor_leaves(const JsonDocument& p, String& why);
+void monitor_run(Ctx& ctx);
 
 // Diagnostics outside jobs (diag.cpp)
 void rssi_tick(bool radio_busy);         // 1 Hz sample of the board's own connection

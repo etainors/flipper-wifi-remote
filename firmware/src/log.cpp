@@ -6,6 +6,22 @@
 
 namespace {
 
+// Ring of recent log text in RTC memory; read once at boot as "the log before the restart".
+constexpr uint32_t kRtcMagic = 0x464C4F47;
+constexpr size_t kRtcSize = 2048;
+struct RtcLog {
+    uint32_t magic;
+    uint32_t head;  // total bytes ever written
+    char buf[kRtcSize];
+};
+RTC_NOINIT_ATTR RtcLog g_rtc;
+String g_previous;
+
+void rtc_write(const char* text, size_t len) {
+    if (g_rtc.magic != kRtcMagic) return;
+    for (size_t i = 0; i < len; i++) g_rtc.buf[g_rtc.head++ % kRtcSize] = text[i];
+}
+
 void write_line(const char* text, size_t len) {
     if (!Serial) return;  // no host listening
     // The CDC buffer is small; write in pieces that fit and drop the rest instead of blocking.
@@ -31,6 +47,16 @@ int idf_vprintf(const char* fmt, va_list args) {
 }  // namespace
 
 void log_begin() {
+    esp_reset_reason_t why = esp_reset_reason();
+    if (g_rtc.magic == kRtcMagic && why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT) {
+        uint32_t n = g_rtc.head < kRtcSize ? g_rtc.head : kRtcSize;
+        for (uint32_t i = g_rtc.head - n; i < g_rtc.head; i++) {
+            char c = g_rtc.buf[i % kRtcSize];
+            if (c == '\n' || (c >= 0x20 && c < 0x7F)) g_previous += c;
+        }
+    }
+    g_rtc.magic = kRtcMagic;
+    g_rtc.head = 0;
     Serial.setTxTimeoutMs(0);
     Serial.begin(115200);
     esp_log_set_vprintf(idf_vprintf);
@@ -48,5 +74,23 @@ void logf(const char* fmt, ...) {
     if (n > (int)sizeof(buf) - 3) n = sizeof(buf) - 3;
     buf[n++] = '\r';
     buf[n++] = '\n';
+    rtc_write(buf, n - 2);
+    rtc_write("\n", 1);
     write_line(buf, n);
+}
+
+String log_previous() { return g_previous; }
+
+const char* reset_reason_name() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON: return "power-on";
+        case ESP_RST_SW: return "software restart";
+        case ESP_RST_PANIC: return "crash (panic)";
+        case ESP_RST_INT_WDT: return "interrupt watchdog";
+        case ESP_RST_TASK_WDT: return "task watchdog";
+        case ESP_RST_WDT: return "watchdog";
+        case ESP_RST_BROWNOUT: return "brownout";
+        case ESP_RST_DEEPSLEEP: return "deep sleep";
+        default: return "other";
+    }
 }

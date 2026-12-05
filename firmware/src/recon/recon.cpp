@@ -3,6 +3,7 @@
 #include "recon.h"
 
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 #include <esp_wifi.h>
 
 #include "../config.h"
@@ -24,6 +25,7 @@ struct Record {
     uint32_t started = 0, ended = 0;
     Ctx* ctx = nullptr;      // owns params, result, blob
     String result;           // serialized result once finished
+    uint32_t blob_read = 0;  // millis() of the last download of its file
 };
 
 Hooks g_hooks{};
@@ -159,6 +161,8 @@ void handle_status(AsyncWebServerRequest* req) {
     doc["enabled"] = enabled();
     doc["running"] = g_running;
     doc["radio_busy"] = g_radio_busy;
+    doc["psram_free"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    doc["heap_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     JsonObject net = doc["network"].to<JsonObject>();
     net["mode"] = own_ap_mode() ? "ap" : "client";
     net["connected"] = station_connected();
@@ -178,6 +182,12 @@ void handle_status(AsyncWebServerRequest* req) {
     Locker l;
     for (const auto& r : g_jobs) {
         if (r.id) summary(r, jobs.add<JsonObject>());
+    }
+    {
+        JsonObject lr = doc["last_restart"].to<JsonObject>();
+        lr["reason"] = reset_reason_name();
+        String prev = log_previous();
+        if (prev.length()) lr["log"] = prev;
     }
     send(req, 200, doc);
 }
@@ -222,6 +232,16 @@ void handle_start(AsyncWebServerRequest* req) {
             return send_error(req, 409, "another job is running");
         }
         free_record(g_jobs[kHistory - 1]);
+        // Captures take a lot of PSRAM: drop files nobody fetched in the last minute (a download of the
+        // largest one takes well under that).
+        for (auto& old : g_jobs) {
+            if (!old.ended || !old.ctx || !old.ctx->blob) continue;
+            uint32_t last = old.blob_read > old.ended ? old.blob_read : old.ended;
+            if (millis() - last < 60000) continue;
+            free(old.ctx->blob);
+            old.ctx->blob = nullptr;
+            old.ctx->blob_len = 0;
+        }
         for (int i = kHistory - 1; i > 0; i--) {
             g_jobs[i] = g_jobs[i - 1];
             g_jobs[i - 1] = Record();
@@ -287,6 +307,7 @@ void handle_blob(AsyncWebServerRequest* req) {
     // The record (and its blob) stays until four more jobs ran; the response streams from it.
     const uint8_t* data = r->ctx->blob;
     size_t len = r->ctx->blob_len;
+    r->blob_read = millis();
     AsyncWebServerResponse* res = req->beginResponse(
         r->ctx->blob_type, len, [data, len](uint8_t* buf, size_t max, size_t index) -> size_t {
             size_t n = len - index < max ? len - index : max;

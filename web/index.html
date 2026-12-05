@@ -137,6 +137,7 @@
 <section id="tab-wifi" class="tab">
   <nav class="subtabs" id="w-sub">
     <button data-sub="networks" class="on">Networks</button>
+    <button data-sub="monitor">Monitor</button>
     <button data-sub="lan">LAN</button>
     <button data-sub="tools">Tools</button>
   </nav>
@@ -180,6 +181,50 @@
     </div>
     <p class="hint">Every access point seen by a scan or in monitor mode is logged on the board (up to 4000
       entries, kept until it restarts). Use the tools only on networks you own or may test.</p>
+  </div>
+
+  <div class="sub" id="w-monitor">
+    <div class="row">
+      <label class="opt">Seconds <input id="w-mon-sec" value="20" size="3" inputmode="numeric"></label>
+      <select id="w-mon-ch" title="Channel">
+        <option value="0">Hop all channels</option>
+        <option value="1">Channel 1</option><option value="2">Channel 2</option><option value="3">Channel 3</option>
+        <option value="4">Channel 4</option><option value="5">Channel 5</option><option value="6">Channel 6</option>
+        <option value="7">Channel 7</option><option value="8">Channel 8</option><option value="9">Channel 9</option>
+        <option value="10">Channel 10</option><option value="11">Channel 11</option><option value="12">Channel 12</option>
+        <option value="13">Channel 13</option>
+      </select>
+      <button id="w-mon-home" title="Use the board's own channel: it stays connected while listening">Home channel</button>
+      <label class="opt">Dwell <input id="w-mon-dwell" value="300" size="4" inputmode="numeric"> ms</label>
+    </div>
+    <div class="row">
+      <select id="w-mon-pcap" title="Frames kept in the pcap file">
+        <option value="">No pcap file</option>
+        <option value="beacon">pcap: beacons</option>
+        <option value="probe">pcap: probe requests</option>
+        <option value="deauth">pcap: deauth/disassoc</option>
+        <option value="mgmt">pcap: all management</option>
+        <option value="all">pcap: everything (raw)</option>
+      </select>
+      <input id="w-mon-track" placeholder="Track MACs (comma separated)" size="28" spellcheck="false">
+      <button id="w-mon-track-sel" title="Fill in the ticked stations and access points">Ticked</button>
+      <button id="w-mon-run" data-run>Start</button>
+    </div>
+    <p class="hint">Receive only. Hopping or listening on another channel takes the board off its network for that
+      time; on its home channel it stays connected. Key handshake (EAPOL) frames are never stored.</p>
+    <div id="w-mon-result" hidden>
+      <p class="note" id="w-mon-summary"></p>
+      <div class="chart" id="w-mon-chart"></div>
+      <div class="row"><button id="w-pcap" hidden>Download pcap</button><span class="note" id="w-pcap-note"></span></div>
+      <h3>Special devices</h3>
+      <div class="scroll"><table class="wtable" id="w-special"><tbody></tbody></table></div>
+      <h3>Deauthentication / disassociation</h3>
+      <div class="scroll"><table class="wtable" id="w-deauths"><tbody></tbody></table></div>
+      <h3>Tracked</h3>
+      <div class="scroll"><table class="wtable" id="w-tracked"><tbody></tbody></table></div>
+    </div>
+    <h3>Stations <span class="count" id="w-sta-count"></span></h3>
+    <div class="scroll"><table class="wtable" id="w-stations"><tbody></tbody></table></div>
   </div>
 
   <div class="sub" id="w-lan">

@@ -31,6 +31,7 @@ const JobType kJobs[] = {
     {"dns", dns_run, dns_leaves, 30},
     {"trace", trace_run, trace_leaves, 120},
     {"check", check_run, check_leaves, 60},
+    {"monitor", monitor_run, monitor_leaves, 130},
 };
 
 }  // namespace

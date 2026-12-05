@@ -106,3 +106,20 @@ test('tools helpers: RSSI path with gaps, check and trace text', () => {
   assert.match(tr, / 1  192\.0\.2\.1 +1 ms {2}\* {2}2 ms/);
   assert.match(tr, /not reached/);
 });
+
+import { pcapWallClock, pwnInfo } from '../js/recon/monitor.js';
+
+test('monitor helpers: pcap times to wall clock, Pwnagotchi fields', () => {
+  const buf = new ArrayBuffer(24 + 16 + 4 + 16 + 2);
+  const v = new DataView(buf);
+  v.setUint32(0, 0xa1b2c3d4, true);
+  v.setUint32(24, 10, true); v.setUint32(28, 500000, true); v.setUint32(32, 4, true);  // t = 10.5 s uptime
+  v.setUint32(44, 11, true); v.setUint32(48, 0, true); v.setUint32(52, 2, true);       // t = 11 s
+  const out = new DataView(pcapWallClock(buf, 12000, 1_700_000_000_000));  // capture ended at uptime 12 s
+  assert.equal(out.getUint32(24, true), 1_699_999_998);
+  assert.equal(out.getUint32(28, true), 500000);
+  assert.equal(out.getUint32(44, true), 1_699_999_999);
+  assert.equal(v.getUint32(24, true), 10);  // input untouched
+  assert.deepEqual(pwnInfo('{"name":"pwny","version":"1.5.5","pwnd_tot":3,"face":"(^_^)"}'), { name: 'pwny', version: '1.5.5', pwnd: 3, face: '(^_^)' });
+  assert.equal(pwnInfo('{broken').name, '{broken');
+});
