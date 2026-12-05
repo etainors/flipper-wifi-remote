@@ -177,7 +177,7 @@ WebSocket 開啟後第一則訊息。
 | `protobuf` | Pinned `flipperzero-protobuf` tag the backend was tested with. / 後端測試時使用的 protobuf 標籤。 |
 | `caps.cli` | `"native"`: backend runs CLI lines itself (§`cli`). `"helper"`: the web app must use the helper FAP. `"none"`: no CLI. / `"native"` 後端自己執行 CLI；`"helper"` 網頁要透過輔助 App；`"none"` 沒有 CLI。 |
 | `caps.auth` | `"none"` or `"password"`. With `"password"`, nothing but `auth` is accepted until login succeeds. / 為 `"password"` 時，登入成功前只接受 `auth`。 |
-| `caps.ota` | `true` if the `ota` operations exist. / 是否支援 `ota`。 |
+| `caps.ota` | `true` when the backend takes updates over the network (§2.4, `ota` messages). / 後端是否支援網路更新（§2.4、`ota` 訊息）。 |
 | `caps.tx_window` | Optional (Wi-Fi board): size in bytes of the backend's transmit buffer toward the Flipper. When present, the web app sends requests larger than 4 KB in 4 KB slices and asks `txfree` before each slice that may not fit. / 選填（Wi-Fi 板）：後端送往 Flipper 的傳送緩衝大小。有此欄位時，網頁把超過 4 KB 的請求切成 4 KB，可能放不下前先用 `txfree` 詢問。 |
 
 #### `status` (backend → web) / `status`（後端 → 網頁）
@@ -356,24 +356,31 @@ Commands that never return to the prompt by themselves (interactive tools) end b
 USB 橋接程式的順序：`status rpc:false` → 結束 RPC 工作階段 → 執行指令 → 重新開始 RPC 工作階段 →
 `status rpc:true` → `cli` 回覆。網頁送出 `cli` 時不可有尚未完成的 RPC 請求。不會自己回到提示字元的指令（互動工具）以逾時結束。
 
-#### `ota` (Wi-Fi board only, Phase 5) / `ota`（僅 Wi-Fi 板，第 5 階段）
+#### `ota` (backend → web, Wi-Fi board only) / `ota`（後端 → 網頁，僅 Wi-Fi 板）
 
-Large uploads use HTTP, not the WebSocket: `POST /api/ota/firmware` (raw image) and
-`PUT /api/assets/<path>` (one web file), both with the auth token. The WebSocket only carries progress and
-the result:
+Uploads use HTTP, not the WebSocket (§2.4: `POST /api/ota/firmware`, `POST /api/ota/assets`). While one runs,
+every logged-in WebSocket (controller and viewers) gets its progress and result:
 
-大型上傳走 HTTP 而非 WebSocket：`POST /api/ota/firmware`（原始映像）與 `PUT /api/assets/<path>`（單一網頁檔），
-皆需帶 token。WebSocket 只傳進度與結果：
+上傳走 HTTP 而非 WebSocket（§2.4：`POST /api/ota/firmware`、`POST /api/ota/assets`）。上傳進行中，所有已登入的
+WebSocket（控制者與觀看者）都會收到進度與結果：
 
 ```json
-{ "type": "ota", "target": "firmware", "state": "writing", "done": 409600, "total": 1048576 }
+{ "type": "ota", "target": "firmware", "state": "writing", "done": 393216, "total": 896192 }
+{ "type": "ota", "target": "firmware", "state": "verifying", "done": 896192, "total": 896192 }
 { "type": "ota", "target": "firmware", "state": "ok", "reboot": true }
-{ "type": "ota", "target": "firmware", "state": "error", "error": "sha256 mismatch" }
+{ "type": "ota", "target": "assets", "state": "error", "error": "sha256 mismatch" }
 ```
 
-`state`: `"writing"`, `"verifying"`, `"ok"`, `"error"`. This part is a draft and is fixed in Phase 5.
+| Field / 欄位 | Meaning / 意義 |
+|---|---|
+| `target` | `"firmware"` or `"assets"`. |
+| `state` | `"writing"` (at the start and about every 64 KB), `"verifying"`, `"ok"`, `"error"`. / 開始時與約每 64 KB 一次的 `"writing"`、`"verifying"`、`"ok"`、`"error"`。 |
+| `reboot` | With `"ok"`: the board restarts into the new firmware in about 1.5 s. / 搭配 `"ok"`：板子約 1.5 秒後重開進新韌體。 |
+| `error` | With `"error"`, e.g. `"upload cut off"`, `"sha256 mismatch"`, `"not a flipper-wifi-remote image"`. / 搭配 `"error"`。 |
 
-`state`：`"writing"`、`"verifying"`、`"ok"`、`"error"`。這部分是草稿，在第 5 階段定案。
+The uploader itself gets the result as the HTTP answer; the messages are for other open pages.
+
+上傳者本身從 HTTP 回覆取得結果；這些訊息是給其他開著的頁面看的。
 
 #### `error` (backend → web) / `error`（後端 → 網頁）
 
@@ -412,10 +419,10 @@ the result:
 
 ### 2.4 HTTP API (Wi-Fi board) / HTTP API（Wi-Fi 板）
 
-Requests with a body use `application/x-www-form-urlencoded`; answers are JSON with `ok` and, on failure,
+Requests with a body use `application/x-www-form-urlencoded` (uploads: `application/octet-stream`); answers are JSON with `ok` and, on failure,
 `error`. "Login" means `Authorization: Bearer <token>`.
 
-有內容的請求使用 `application/x-www-form-urlencoded`；回覆是 JSON，含 `ok`，失敗時另有 `error`。
+有內容的請求使用 `application/x-www-form-urlencoded`（上傳用 `application/octet-stream`）；回覆是 JSON，含 `ok`，失敗時另有 `error`。
 「需登入」指帶 `Authorization: Bearer <token>`。
 
 | Request / 請求 | Access / 權限 | Purpose / 用途 |
@@ -428,6 +435,9 @@ Requests with a body use `application/x-www-form-urlencoded`; answers are JSON w
 | `POST /api/factory-reset` | login / 需登入 | Erases all settings and reboots into setup mode. / 清除所有設定並重開進設定模式。 |
 | `GET /api/info` | login / 需登入 | Link statistics (measurements). / 連線統計（量測用）。 |
 | `POST /api/baud?value=` | login / 需登入 | Change the Expansion baud rate (measurements). / 變更 Expansion 速率（量測用）。 |
+| `GET /api/ota` | login / 需登入 | `{ok, version, running, state, boot, other: {slot, state, version}, rolled_back_from, rollback_possible, assets_size, busy, uptime_ms}`. `state` of a slot: `"valid"`, `"pending"` (new image, not confirmed yet), `"aborted"`/`"invalid"` (rolled back), `"undefined"` (flashed over USB). `other.version` is `null` when the slot holds no image of this firmware. / 槽的狀態：`"valid"`、`"pending"`（新映像尚未確認）、`"aborted"`/`"invalid"`（已 rollback）、`"undefined"`（USB 燒錄）。另一槽沒有本韌體映像時 `other.version` 為 `null`。 |
+| `POST /api/ota/firmware` | login / 需登入 | Body: the raw application image (`firmware.bin`), `application/octet-stream`, optional `X-Content-SHA256: <hex>`. Written to the inactive A/B slot, checked, made the boot partition; answer `{ok, slot, version, sha256, reboot: true}`, then the board restarts. 409 while another upload runs or while the running image is still pending. / 內容為原始映像；寫入未執行的 A/B 槽、檢查、設為開機分割區；回覆後板子重開。另一個上傳進行中或執行中的映像尚未確認時回 409。 |
+| `POST /api/ota/assets` | login / 需登入 | Body: a LittleFS image exactly the size of the `assets` partition (`littlefs.bin` from `pio run -t buildfs`), optional `X-Content-SHA256`. Replaces the web app files; answer `{ok, sha256, reboot: false}`. / 內容為大小與 `assets` 分割區完全相同的 LittleFS 映像；替換網頁檔案，不重開。 |
 
 Static files (the web app, `login.html`, `setup.html`) are open, so that the login page can load.
 / 靜態檔案（網頁、`login.html`、`setup.html`）公開，登入頁才能載入。

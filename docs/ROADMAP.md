@@ -184,6 +184,19 @@ with login and remote use while the saved network is down, and rejoining it once
 **Done when / 完成條件:** a web-app change reaches the board with one command; a deliberately broken
 firmware rolls back automatically. / 一個指令就能把網頁修改部署到板子；故意燒錄壞掉的韌體會自動 rollback。
 
+**Status / 狀態: done.** Firmware 0.5.x (`/api/ota/*`, rollback after 90 s without confirmation, sessions kept
+over the restart), an **Updates** card on the settings page, and `tools/deploy.mjs`. Checked on the real board
+with no USB connected: `deploy.mjs --web` (about 10 s), `deploy.mjs --firmware` in both directions
+(web_a → web_b → web_a, about 45 s each, confirmed), and `deploy.mjs --broken-test` (the image that never
+confirms itself ran about 90 s, then the board went back to the previous slot by itself). Wrong login, wrong
+file, wrong size and wrong SHA-256 are refused without a restart. Details in
+[ARCHITECTURE.md](ARCHITECTURE.md) §6.
+
+**完成。** 韌體 0.5.x（`/api/ota/*`、90 秒內未確認就 rollback、重開時保留登入）、設定頁的 **Updates** 區，以及
+`tools/deploy.mjs`。已在不接 USB 的實機上驗證：`deploy.mjs --web`（約 10 秒）、雙向的 `deploy.mjs --firmware`
+（web_a → web_b → web_a，各約 45 秒，皆已確認）、`deploy.mjs --broken-test`（永遠不確認的映像跑約 90 秒後，板子自動回到
+先前的槽）。未登入、錯誤檔案、大小不符與 SHA-256 不符都會被拒絕，且不會重開。細節見 [ARCHITECTURE.md](ARCHITECTURE.md) §6。
+
 ## Phase 6 — Dual boot (optional) / 雙開機（可選）
 
 - Place a second firmware in the `other` slot; boot switch from the web app.

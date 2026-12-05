@@ -5,11 +5,10 @@ expansion module — no USB cable to a computer required.
 
 用官方 Wi-Fi 開發板（ESP32-S2）當作擴充模組，透過 Wi-Fi 從瀏覽器遙控 Flipper Zero，不需要用 USB 接電腦。
 
-> **Status / 狀態:** Phases 1–2 done (web app over USB, helper app). The Wi-Fi board firmware runs, with a
-> setup page and password login (Phases 3–4); measurements and some checks are still open, see the
-> [development plan](docs/ROADMAP.md).
-> / 第 1–2 階段完成（USB 網頁、輔助 App）。Wi-Fi 板韌體可用，含設定頁與密碼登入（第 3–4 階段）；
-> 量測與部分驗證尚未完成，見[開發計劃](docs/ROADMAP.md)。
+> **Status / 狀態:** Phases 1–5 done: web app over USB, helper app, Wi-Fi board firmware with setup page and
+> login, updates over Wi-Fi with rollback. See the [development plan](docs/ROADMAP.md).
+> / 第 1–5 階段完成：USB 網頁、輔助 App、含設定頁與登入的 Wi-Fi 板韌體、可 rollback 的 Wi-Fi 更新。
+> 見[開發計劃](docs/ROADMAP.md)。
 
 ## Idea / 構想
 
@@ -83,15 +82,22 @@ node web/test/helper_live.mjs --matrix      # helper app, bridge started with --
 
 ## Wi-Fi board / Wi-Fi 板
 
-Build and flash with PlatformIO in `firmware/` (first time over USB: hold BOOT, press RESET, release BOOT):
+The **first** flash goes over USB with PlatformIO in `firmware/` (hold BOOT, press RESET, release BOOT). It
+writes slot A and resets the boot selection (`boot_app0.bin` at 0xe000), so it also works as a recovery after
+Wi-Fi updates; settings in NVS are kept:
 
-在 `firmware/` 用 PlatformIO 建置與燒錄（第一次透過 USB：按住 BOOT、按一下 RESET、放開 BOOT）：
+**第一次**燒錄用 USB，在 `firmware/` 用 PlatformIO（按住 BOOT、按一下 RESET、放開 BOOT）。它寫入 A 槽並重設開機選擇
+（0xe000 的 `boot_app0.bin`），所以在 Wi-Fi 更新之後也能當作救援方式；NVS 裡的設定會保留：
 
 ```bash
 cd firmware
 pio run -t upload        # firmware / 韌體
 pio run -t uploadfs      # web app / 網頁
 ```
+
+After that, every update goes over Wi-Fi (see [Updates over Wi-Fi](#updates-over-wi-fi--透過-wi-fi-更新)).
+
+之後所有更新都走 Wi-Fi（見下方「透過 Wi-Fi 更新」）。
 
 First setup / 首次設定:
 
@@ -126,19 +132,54 @@ you can also log in on the setup access point and use the remote there.
 附近沒有網路？在 **Settings** 選 **Board's own Wi-Fi**，板子會開自己的加密網路；連上後開啟
 `http://192.168.4.1/`。用同樣方式可切回。已存網路斷線時，也可以在設定熱點上登入並使用遙控。
 
+## Updates over Wi-Fi / 透過 Wi-Fi 更新
+
+From the repository, one command builds and deploys (Node.js 22+ and PlatformIO; set `PIO` if `pio` is not on
+your `PATH`):
+
+在 repo 根目錄一個指令就能建置並部署（需要 Node.js 22 以上與 PlatformIO；`pio` 不在 `PATH` 時設定 `PIO`）：
+
+```bash
+node tools/deploy.mjs --login        # first time: asks for the admin password / 第一次：詢問管理密碼
+node tools/deploy.mjs --web          # web app only, no restart / 只更新網頁，不重開
+node tools/deploy.mjs --firmware     # firmware only / 只更新韌體
+node tools/deploy.mjs                # both / 兩者
+node tools/deploy.mjs --status       # firmware version and slots / 韌體版本與槽位
+```
+
+- `--host http://name.local[:port]` or `FWR_HOST` picks another board (default `http://flipper.local`).
+  The session token is kept outside the repository in `~/.fwr-bench-token` (or `FWR_TOKEN_FILE`); the password
+  is never stored.
+- Firmware goes to the slot that is not running. The new firmware has to confirm itself (Wi-Fi up and the
+  web server running for 10 s); if it does not within 90 s, the board restarts and goes back to the previous
+  firmware by itself. `--broken-test` checks exactly that with a build that never confirms itself.
+- The same uploads are on the **Settings** page under **Updates** (pick `firmware.bin` or `littlefs.bin`),
+  which also shows the firmware version and the running slot.
+- If something goes wrong anyway, a USB flash as above always works.
+
+---
+
+- `--host http://name.local[:port]` 或 `FWR_HOST` 指定其他板子（預設 `http://flipper.local`）。登入 token
+  存在 repo 外的 `~/.fwr-bench-token`（或 `FWR_TOKEN_FILE`），密碼不會被儲存。
+- 韌體寫到沒在執行的槽。新韌體必須確認自己正常（Wi-Fi 連上且網頁伺服器運作 10 秒）；90 秒內沒確認的話，
+  板子會重開並自動回到先前的韌體。`--broken-test` 用一個永遠不確認的版本實際驗證這件事。
+- **Settings** 頁的 **Updates** 區也能上傳同樣的檔案（選 `firmware.bin` 或 `littlefs.bin`），並顯示韌體版本與執行中的槽位。
+- 萬一出了問題，照上面用 USB 燒錄一定可以救回。
+
 ## Documents / 文件
 
 - [Architecture / 架構](docs/ARCHITECTURE.md)
 - [Development plan / 開發計劃](docs/ROADMAP.md)
 - [Protocol / 通訊協定](docs/PROTOCOL.md)
 
-## Planned layout / 預計目錄結構
+## Layout / 目錄結構
 
 ```
 web/          Static web app (RPC client, UI)            靜態網頁（RPC 用戶端、介面）
 firmware/     ESP32-S2 firmware (PlatformIO)              ESP32-S2 韌體
 bridge/       Desktop USB bridge (Python)                 桌面 USB 橋接程式
 helper-fap/   Flipper helper app for CLI commands (ufbt)  執行 CLI 指令的 Flipper 輔助 App
+tools/        deploy.mjs: build and update over Wi-Fi         建置並透過 Wi-Fi 更新
 docs/         Design documents                            設計文件
 ```
 

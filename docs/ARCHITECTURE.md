@@ -355,9 +355,9 @@ protobuf 定義會鎖定在與支援的 Flipper 韌體相符的版本（見 [PRO
 
 ## 6. Flash layout and updates / Flash 配置與更新
 
-4 MB flash, planned partition table (sizes to be confirmed after the first real build):
+4 MB flash, partition table (`firmware/partitions.csv`; the firmware is about 875 KB of a 1088 KB slot):
 
-4 MB flash，預計分割表（大小在第一次實際編譯後確認）：
+4 MB flash，分割表（`firmware/partitions.csv`；韌體約 875 KB，槽大小 1088 KB）：
 
 | Partition / 分割區 | Size / 大小 | Content / 內容 |
 |---|---|---|
@@ -371,21 +371,69 @@ App partitions are 64 KB aligned; the total is exactly 4096 KB.
 
 App 分割區以 64 KB 對齊，總和剛好 4096 KB。
 
-- **Firmware OTA (A/B):** the new image is written to the inactive slot, verified, then the boot partition
-  is switched. ESP-IDF rollback reverts to the previous slot if the new image does not confirm itself as
-  healthy (e.g. cannot join Wi-Fi).
-- **Web asset upload:** replaces files in `assets` only; no reboot needed.
-- **First flash** requires USB (BOOT button). Every later update goes over Wi-Fi.
+Updates over Wi-Fi (Phase 5, firmware 0.5.0 and later; API in [PROTOCOL.md](PROTOCOL.md) §2.4):
+
+- **Firmware OTA (A/B):** `POST /api/ota/firmware` streams the image into the slot that is **not** running
+  (`web_a` ↔ `web_b`); `other` and the running slot are never written. Before the boot partition is switched
+  the image must pass three checks: it contains this firmware's marker string (`FWR-IMAGE:flipper-wifi-remote:`
+  plus its version, so another project's firmware is refused), the SHA-256 of the upload matches the
+  `X-Content-SHA256` header when one is sent, and `esp_ota_end()` validates the ESP image (segments, checksum
+  and the appended SHA-256). Then the board restarts into it.
+- **Rollback:** the bootloader is built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, so a new image starts in
+  the *pending verify* state. Arduino's automatic confirmation is turned off (`verifyRollbackLater()`); the
+  firmware confirms itself with `esp_ota_mark_app_valid_cancel_rollback()` once Wi-Fi has been up and the web
+  server running for 10 s in normal mode. If that has not happened 90 s after boot (no network, setup mode,
+  hang in the loop) it restarts, and the bootloader goes back to the previous slot, which is marked *aborted*.
+  A crash loop ends the same way. Uploads are refused while the running image is still pending.
+- **Web asset upload:** `POST /api/ota/assets` takes a LittleFS image of the whole `assets` partition (what
+  `pio run -t buildfs` makes from `web/`). It is received into PSRAM, checked (size, SHA-256, LittleFS
+  superblock), and only then is the file system unmounted, the partition rewritten and mounted again. No
+  restart; open pages pick up the new files on reload.
+- **Sessions over a restart:** login tokens are copied to RTC memory right before a deliberate restart (update,
+  settings) and taken back after a software reset, so the updating tool or page stays logged in. A power cycle
+  or crash still logs everyone out.
+- **Progress:** every logged-in WebSocket gets `{"type":"ota",...}` messages; `GET /api/ota` reports the
+  running slot, its state, the other slot's version and state, and the slot of the last rollback.
+- **Tools:** `tools/deploy.mjs` builds and uploads (web app, firmware or both) and waits until a new firmware
+  has confirmed itself or rolled back; the settings page has the same uploads. The env `devboard-broken`
+  builds an image that never confirms itself, for `deploy.mjs --broken-test`.
+- **First flash** requires USB (BOOT button). It writes slot A and `boot_app0.bin` (boot selection), so a USB
+  flash is also the recovery path after Wi-Fi updates. Every later update goes over Wi-Fi.
 - If `assets` is ever too small, the web app can be stored on the Flipper's SD card and read through RPC
   storage (slower first load, then cached by the browser).
 
+Measured on the real board (home Wi-Fi): web app image (320 KB) uploaded in about 3 s, about 10 s for the
+whole `deploy.mjs --web` including the build; firmware (about 875 KB) uploaded in 16–21 s, then about 10 s
+until the new firmware has restarted and confirmed itself. The rollback test came back to the previous slot
+about 95 s after the upload.
+
 ---
 
-- **韌體 OTA（A/B）：** 新映像寫入沒在執行的槽，驗證後才切換開機分割區。若新映像沒有回報自己正常
-  （例如連不上 Wi-Fi），ESP-IDF 的 rollback 會退回原本的槽。
-- **網頁資源上傳：** 只替換 `assets` 裡的檔案，不需重開機。
-- **第一次燒錄**需要 USB（按 BOOT 鈕），之後所有更新都走 Wi-Fi。
+透過 Wi-Fi 更新（第 5 階段，韌體 0.5.0 起；API 見 [PROTOCOL.md](PROTOCOL.md) §2.4）：
+
+- **韌體 OTA（A/B）：** `POST /api/ota/firmware` 把映像串流寫入**沒在執行**的槽（`web_a` ↔ `web_b`），
+  絕不寫 `other` 或執行中的槽。切換開機分割區前必須通過三項檢查：含有本韌體的標記字串
+  （`FWR-IMAGE:flipper-wifi-remote:` 加版本，其他專案的韌體會被拒絕）、有送 `X-Content-SHA256` 標頭時上傳內容的
+  SHA-256 必須相符、`esp_ota_end()` 驗證 ESP 映像（區段、checksum 與附加的 SHA-256）。之後板子重開進新韌體。
+- **Rollback：** bootloader 以 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` 建置，新映像開機時處於「待驗證」狀態。
+  關掉 Arduino 的自動確認（`verifyRollbackLater()`），改由韌體在一般模式下 Wi-Fi 連上且網頁伺服器運作滿 10 秒後，
+  呼叫 `esp_ota_mark_app_valid_cancel_rollback()` 確認自己。開機 90 秒內沒確認（沒網路、設定模式、主迴圈卡住）
+  就重開，bootloader 會回到先前的槽，並把新槽標為 *aborted*。不斷當機重開也是同樣結果。執行中的映像尚未確認時拒絕上傳。
+- **網頁資源上傳：** `POST /api/ota/assets` 接收整個 `assets` 分割區的 LittleFS 映像（`pio run -t buildfs` 由 `web/`
+  產生）。先收進 PSRAM 並檢查（大小、SHA-256、LittleFS superblock），通過後才卸載檔案系統、改寫分割區、重新掛載。
+  不需重開；已開啟的頁面重新載入就是新檔案。
+- **重開時保留登入：** 刻意重開（更新、改設定）前把登入 token 複製到 RTC 記憶體，軟體重開後取回，
+  所以正在更新的工具或頁面不必重新登入。斷電或當機仍會讓所有人登出。
+- **進度：** 所有已登入的 WebSocket 會收到 `{"type":"ota",...}`；`GET /api/ota` 回報執行中的槽與狀態、
+  另一槽的版本與狀態，以及上次 rollback 的來源槽。
+- **工具：** `tools/deploy.mjs` 建置並上傳（網頁、韌體或兩者），並等到新韌體確認自己或已 rollback；設定頁也有同樣的上傳功能。
+  env `devboard-broken` 會建出永遠不確認自己的映像，供 `deploy.mjs --broken-test` 使用。
+- **第一次燒錄**需要 USB（按 BOOT 鈕）。它寫入 A 槽與 `boot_app0.bin`（開機選擇），所以 USB 燒錄也是 Wi-Fi 更新後的救援方式。
+  之後所有更新都走 Wi-Fi。
 - 若 `assets` 不夠用，網頁可以改放在 Flipper 的 SD 卡上，透過 RPC 讀取（第一次載入較慢，之後由瀏覽器快取）。
+
+實機量測（家用 Wi-Fi）：網頁映像（320 KB）上傳約 3 秒，含建置的 `deploy.mjs --web` 全程約 10 秒；韌體（約 875 KB）
+上傳 16–21 秒，之後約 10 秒新韌體完成重開並確認。rollback 測試在上傳後約 95 秒回到先前的槽。
 
 ## 7. Security / 安全性
 
@@ -404,7 +452,11 @@ Generic RPC plus generic CLI means **full control of the Flipper**, including de
 - The setup access point is protected by a random password shown only on the Flipper's screen, and only
   appears when no saved network works.
   / 設定用熱點以只顯示在 Flipper 螢幕上的隨機密碼保護，只在沒有可用的已存網路時出現。
-- OTA and asset uploads require the same login. / OTA 與資源上傳需要同樣的登入。
+- OTA and asset uploads require the same login, and only one upload runs at a time. A firmware upload must
+  carry this project's image marker and pass ESP-IDF image validation; there is no code signing, so anyone
+  with the admin password can install modified firmware of this project.
+  / OTA 與資源上傳需要同樣的登入，且同時只能有一個上傳。韌體上傳必須帶有本專案的映像標記並通過 ESP-IDF
+  映像驗證；沒有程式碼簽章，所以知道管理密碼的人可以安裝修改過的本專案韌體。
 - No TLS on the local network (an ESP32-S2 limitation in practice); intended for trusted home networks only.
   / 區網內不使用 TLS（實務上 ESP32-S2 的限制）；僅適用於可信任的家用網路。
 - The desktop bridge binds to `127.0.0.1` by default. / 桌面橋接程式預設只綁定 `127.0.0.1`。
