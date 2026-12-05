@@ -23,11 +23,13 @@
 #include "config.h"
 #include "expansion.h"
 #include "log.h"
+#include "ota.h"
 #include "setup_screen.h"
+#include "version.h"
 
 namespace {
 
-constexpr const char* kVersion = "0.4.0";
+constexpr const char* kVersion = FWR_VERSION;
 constexpr const char* kProtobuf = "0.25";
 
 // UART0 of the ESP32-S2 is wired to the Flipper's USART (GPIO header pins 13 TX / 14 RX).
@@ -106,7 +108,7 @@ String hello_json() {
     JsonObject caps = doc["caps"].to<JsonObject>();
     caps["cli"] = "helper";
     caps["auth"] = "password";
-    caps["ota"] = false;
+    caps["ota"] = true;  // POST /api/ota/firmware and /api/ota/assets (docs/PROTOCOL.md §2.4)
     caps["tx_window"] = expansion::tx_size();  // the web app asks "txfree" before sending more
     return to_string(doc);
 }
@@ -436,6 +438,20 @@ void show_setup_screen() {
     }
 }
 
+// Update progress (ota.cpp) goes to every logged-in WebSocket, controller and viewers alike.
+void notify_logged_in(const String& json) {
+    uint32_t ids[kMaxPeers];
+    int n = 0;
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_peers) {
+        if (p.id && p.role != RoleNone) ids[n++] = p.id;
+    }
+    portEXIT_CRITICAL(&g_mux);
+    for (int i = 0; i < n; i++) ws.text(ids[i], json);
+}
+
+void restart_in(uint32_t delay_ms) { g_restart_at = millis() + delay_ms; }
+
 // ------------------------------------------------------------------------------------------ HTTP ----
 
 // Valid session token from "Authorization: Bearer", or -1.
@@ -625,6 +641,7 @@ void handle_info(AsyncWebServerRequest* request) {
     expansion::Stats s = expansion::stats();
     JsonDocument doc;
     doc["version"] = kVersion;
+    ota::describe(doc["firmware"].to<JsonObject>());
     doc["uptime_ms"] = millis();
     doc["heap_free"] = ESP.getFreeHeap();
     doc["heap_min"] = ESP.getMinFreeHeap();
@@ -683,6 +700,7 @@ void start_http(uint16_t port) {
     server->on("/api/factory-reset", HTTP_POST, handle_factory_reset);
     server->on("/api/info", HTTP_GET, handle_info);
     server->on("/api/baud", HTTP_POST, handle_baud);
+    ota::add_routes(server, session);
     // In setup mode the start page is the setup page, until an admin password exists: then the remote can be
     // used over the setup access point too (it asks for the login).
     server->rewrite("/", "/setup.html").setFilter([](AsyncWebServerRequest*) {
@@ -824,6 +842,7 @@ void boot_button_tick() {
         if (millis() - pressed_since > kFactoryResetMs && !g_restart_at) {
             logf("BOOT held: factory reset");
             config::erase();
+            auth::logout_all();
             g_restart_at = millis() + 100;
         }
     } else {
@@ -841,9 +860,11 @@ void boot_button_tick() {
 
 void setup() {
     log_begin();
+    ota::begin(notify_logged_in, restart_in);
     pinMode(kBootButton, INPUT_PULLUP);
     expansion::begin(kUart, kTxPin, kRxPin, kBaud);
     config::begin();
+    auth::begin();
     if (!LittleFS.begin(false, "/littlefs", 10, "assets")) logf("assets: mount failed (run uploadfs)");
 
     WiFi.persistent(false);  // settings come from our own NVS namespace only
@@ -873,6 +894,7 @@ void loop() {
     if (g_setup_mode) setup_mode_tick();
     else normal_mode_tick();
     boot_button_tick();
+    ota::tick(server && !g_setup_mode && (g_own_ap || WiFi.status() == WL_CONNECTED));
 
     static uint32_t last_cleanup = 0;
     if (millis() - last_cleanup > 1000) {
@@ -882,6 +904,7 @@ void loop() {
     }
     if (g_restart_at && (int32_t)(millis() - g_restart_at) >= 0) {
         delay(200);
+        auth::keep_for_restart();  // logged-in clients stay logged in (after an update, for example)
         ESP.restart();
     }
     delay(1);
