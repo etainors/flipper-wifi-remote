@@ -184,3 +184,7 @@ a.btn { text-decoration: none; display: inline-block; }
 }
 
 #neon.on { background: linear-gradient(90deg, #f44, #f4f, #44f, #4ff, #4f4, #ff4); color: #000; font-weight: 600; }
+
+/* Viewer: another client is in control; the screen stays live, the controls are disabled (inert). */
+body.viewer #disc, body.viewer #back, body.viewer .tab, body.viewer #auto-unlock-opt { opacity: .4; }
+body.viewer #takeover { background: var(--or); color: #fff; border-color: var(--or2); }

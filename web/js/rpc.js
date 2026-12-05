@@ -13,8 +13,13 @@ export { RpcError };
  * WebSocket to a backend. Reconnects automatically.
  * Events: 'open', 'close', 'hello' (detail: hello msg), 'status' (detail: status msg),
  *         'binary' (detail: Uint8Array), 'control' (detail: any other JSON message),
- *         'authfail' (detail: error text; the backend wants a login and the token is missing or invalid).
+ *         'authfail' (detail: error text; the backend wants a login and the token is missing or invalid),
+ *         'role' (detail: 'controller' | 'viewer').
  * With `token`, a backend that asks for a password (hello caps.auth "password") is sent it right away.
+ *
+ * Roles: one client controls the Flipper; a controller that another client takes over stays connected as a
+ * viewer (screen only). After that, reconnects ask to watch (`?role=viewer`, auth `role`), so that a viewer
+ * whose connection dropped does not take control back by accident. takeControl() asks for control.
  */
 export class Connection extends EventTarget {
   constructor(url, { WebSocketImpl = globalThis.WebSocket, reconnect = true, token = '' } = {}) {
@@ -30,12 +35,14 @@ export class Connection extends EventTarget {
     this.waiting = new Map();  // control request id -> {resolve, reject, timer}
     this.delay = 500;
     this.stopped = false;
+    this.role = null;    // 'controller' | 'viewer' | null (not known yet, or an older backend)
+    this.view = false;   // ask to watch on the next connect
   }
 
   connect() {
     this.stopped = false;
     this.takenOver = false;
-    const ws = new this.WebSocketImpl(this.url);
+    const ws = new this.WebSocketImpl(this.view ? `${this.url}?role=viewer` : this.url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => { this.delay = 500; this.emit('open'); };
@@ -47,6 +54,7 @@ export class Connection extends EventTarget {
       if (this.ws !== ws) return;
       this.ws = null;
       this.status = { flipper: false, rpc: false, reason: 'backend closed' };
+      this._setRole(null);
       for (const [, w] of this.waiting) { clearTimeout(w.timer); w.reject(new RpcError('connection closed')); }
       this.waiting.clear();
       this.emit('status', this.status);
@@ -78,9 +86,14 @@ export class Connection extends EventTarget {
       return;
     }
     if (msg.type === 'status') {
-      // Another controller replaced us: do not reconnect on our own, or two clients would keep
-      // taking the connection from each other. connect() again to take control back.
-      if (msg.reason === 'taken over' && !msg.rpc) { this.stopped = true; this.takenOver = true; }
+      if (msg.role) {
+        this.view = msg.role === 'viewer';
+        this._setRole(msg.role);
+      } else if (msg.reason === 'taken over' && !msg.rpc) {
+        // Older backend without viewers: it closes us. Do not reconnect on our own, or two clients would
+        // keep taking the connection from each other. connect() again to take control back.
+        this.stopped = true; this.takenOver = true;
+      }
       if (msg.reason === 'logged out' && !msg.rpc) { this.stopped = true; this.emit('authfail', 'logged out'); }
       this.status = msg;
       this.emit('status', msg);
@@ -96,10 +109,28 @@ export class Connection extends EventTarget {
     this.emit('control', msg);
   }
 
+  _setRole(role) {
+    if (role === this.role) return;
+    this.role = role;
+    this.emit('role', role);
+  }
+
+  get viewer() { return this.role === 'viewer'; }
+
+  /** Become the controller: ask the backend, or connect if the connection is down. */
+  async takeControl() {
+    this.view = false;
+    if (!this.open) { this.connect(); return; }
+    const r = await this.request({ type: 'control' });
+    if (!r.ok) throw new RpcError(r.error || 'control refused');
+  }
+
   async _login() {
     if (!this.token) { this.stopped = true; this.emit('authfail', 'login required'); return; }
     try {
-      const r = await this.request({ type: 'auth', token: this.token });
+      const auth = { type: 'auth', token: this.token };
+      if (this.view) auth.role = 'viewer';
+      const r = await this.request(auth);
       if (!r.ok) { this.stopped = true; this.emit('authfail', r.error || 'login failed'); this.ws && this.ws.close(); }
     } catch { /* connection closed: reconnect logic handles it */ }
   }
@@ -234,6 +265,7 @@ export class RpcClient extends EventTarget {
   _send(content, timeout, onPart) {
     return new Promise((resolve, reject) => {
       if (!this.ready) { reject(new RpcError('no rpc session')); return; }
+      if (this.conn.viewer) { reject(new RpcError('watching only: another client is in control')); return; }
       const id = this.commandId = (this.commandId % 0xffffffff) + 1;
       const parts = Array.isArray(content) ? content : [content];
       const chunks = parts.map((c, i) => frameMain({ commandId: id, hasNext: i < parts.length - 1, ...c }));
@@ -316,6 +348,7 @@ export class RpcClient extends EventTarget {
   reboot(mode = RebootMode.OS) {
     return this.enqueue(() => {
       if (!this.ready) throw new RpcError('no rpc session');
+      if (this.conn.viewer) throw new RpcError('watching only: another client is in control');
       const id = this.commandId = (this.commandId % 0xffffffff) + 1;
       this.conn.sendBinary(frameMain({ commandId: id, systemRebootRequest: { mode } }));
     });

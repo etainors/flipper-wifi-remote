@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Desktop USB bridge for flipper-wifi-remote.
 
-Serves the web app and forwards raw RPC bytes between one browser (WebSocket /ws) and a Flipper Zero
-connected by USB. Feature logic lives in the web app; this program only moves bytes, reports status and
+Serves the web app and forwards raw RPC bytes between one browser (WebSocket /ws, the controller) and a
+Flipper Zero connected by USB; other browsers may watch as viewers. Feature logic lives in the web app; this program only moves bytes, reports status and
 runs native CLI lines on request (see docs/PROTOCOL.md).
 
   python3 bridge/flipper_bridge.py [--http-port 8080] [--bind 127.0.0.1] [--port /dev/...] [--cli helper]
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from serial_link import FlipperLink  # noqa: E402
 from websocket import OP_BINARY, OP_TEXT, Closed, WebSocket, accept_key  # noqa: E402
 
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 PROTOBUF = '0.25'
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
 CLI_MAX_LINE = 512
@@ -35,35 +35,52 @@ def log(*args):
 
 
 class Hub:
-    """Connects the serial link with the single active WebSocket client."""
+    """Connects the serial link with the WebSocket clients.
+
+    One client is the controller: its binary messages reach the Flipper. The others are viewers: they get
+    the Flipper's RPC bytes and statuses, but what they send is dropped. A controller that is taken over
+    becomes a viewer; when the controller leaves, the most recent viewer is promoted.
+    """
 
     def __init__(self, port, rpc_log=None, cli_mode='native'):
         self.cli_mode = cli_mode
         self.lock = threading.Lock()
         self.active = None
+        self.viewers = []  # oldest first; the last one is promoted when the controller leaves
         self.rpc_log = rpc_log
         self.link = FlipperLink(port, on_message=self.from_flipper, on_status=self.on_status, log=log)
 
     # ----------------------------------------------------- flipper side --
+    def _clients(self):
+        with self.lock:
+            return self.active, list(self.viewers)
+
     def from_flipper(self, msg):
         self._record('in', msg)
-        ws = self.active
-        if ws:
+        active, viewers = self._clients()
+        for ws in ([active] if active else []) + viewers:
             try:
                 ws.send_binary(msg)
             except Closed:
                 pass
 
     def on_status(self, state):
-        self.send(dict(type='status', **state))
+        active, viewers = self._clients()
+        if active:
+            self._status(active, state, 'controller')
+        for ws in viewers:
+            self._status(ws, state, 'viewer')
 
-    def send(self, obj):
-        ws = self.active
-        if ws:
-            try:
-                ws.send_json(obj)
-            except Closed:
-                pass
+    @staticmethod
+    def _status(ws, state, role, reason=None):
+        msg = dict(type='status', **state)
+        if reason:
+            msg['reason'] = reason
+        msg['role'] = role
+        try:
+            ws.send_json(msg)
+        except Closed:
+            pass
 
     def _record(self, direction, data):
         if self.rpc_log:
@@ -71,29 +88,54 @@ class Hub:
             self.rpc_log.flush()
 
     # ----------------------------------------------------- browser side --
-    def attach(self, ws):
-        with self.lock:
-            old, self.active = self.active, ws
+    def attach(self, ws, view=False):
+        """New client. It takes control, unless it asked to watch (view) and someone else is in control."""
         ws.send_json({'type': 'hello', 'backend': 'usb-bridge', 'version': VERSION, 'protobuf': PROTOBUF,
                       'caps': {'cli': self.cli_mode, 'auth': 'none', 'ota': False}})
-        if old:
-            try:
-                old.send_json(dict(type='status', flipper=True, rpc=False, reason='taken over'))
-            except Closed:
-                pass
-            old.close()
-            log('client taken over')
-            # Reset the session the previous client left behind; statuses go to the new client.
-            threading.Thread(target=self.link.restart_rpc, args=('reset',), daemon=True).start()
+        with self.lock:
+            if view and self.active:
+                self.viewers.append(ws)
+                watching = True
+            else:
+                watching = False
+        if watching:
+            log('client watching')
+            self._status(ws, self.link.state(), 'viewer', 'hello')
         else:
-            ws.send_json(dict(type='status', reason='hello', **self.link.state()))
+            self._take_control(ws, 'hello')
+
+    def _take_control(self, ws, reason):
+        with self.lock:
+            old, self.active = self.active, ws
+            if ws in self.viewers:
+                self.viewers.remove(ws)
+            if old and old is not ws:
+                self.viewers.append(old)
+            else:
+                old = None
+        state = self.link.state()
+        if old:
+            # The session is reset next: report it down now, so that nobody sends into the old session
+            # (a new controller would otherwise start its screen stream before the reset).
+            state = dict(state, rpc=False)
+            self._status(old, state, 'viewer', 'taken over')
+            log('client taken over, now a viewer')
+        self._status(ws, state, 'controller', reason)
+        if old:
+            # Reset the session the previous controller left behind; statuses go to everyone.
+            threading.Thread(target=self.link.restart_rpc, args=('reset',), daemon=True).start()
 
     def detach(self, ws):
         with self.lock:
+            if ws in self.viewers:
+                self.viewers.remove(ws)
             if self.active is not ws:
                 return
-            self.active = None
-        log('client disconnected')
+            self.active = self.viewers.pop() if self.viewers else None
+            promoted = self.active
+        log('client disconnected' + (', viewer promoted' if promoted else ''))
+        if promoted:
+            self._status(promoted, dict(self.link.state(), rpc=False), 'controller', 'promoted')  # reset follows
         threading.Thread(target=self.link.restart_rpc, args=('client left',), daemon=True).start()
 
     def handle_text(self, ws, text):
@@ -103,7 +145,14 @@ class Hub:
             ws.send_json({'type': 'error', 'error': 'bad json'})
             return
         kind, mid = msg.get('type'), msg.get('id')
-        if kind == 'cli' and self.cli_mode != 'native':
+        if kind == 'control':
+            ws.send_json({'type': 'control', 'id': mid, 'ok': True})
+            if ws is not self.active:
+                self._take_control(ws, 'control')
+        elif ws is not self.active:
+            if mid is not None:
+                ws.send_json({'type': 'error', 'id': mid, 'error': 'viewer'})  # viewers may only ask for control
+        elif kind == 'cli' and self.cli_mode != 'native':
             ws.send_json({'type': 'error', 'id': mid, 'error': 'native cli disabled'})
         elif kind == 'cli':
             threading.Thread(target=self._cli, args=(ws, msg), daemon=True).start()
@@ -148,9 +197,9 @@ def make_handler(hub, web_dir):
             pass
 
         def do_GET(self):
-            path = self.path.split('?', 1)[0]
+            path, _, query = self.path.partition('?')
             if path == '/ws':
-                return self._websocket()
+                return self._websocket('role=viewer' in query.split('&'))
             if path.endswith('/'):
                 path += 'index.html'
             full = os.path.realpath(os.path.join(web_root, path.lstrip('/')))
@@ -171,7 +220,7 @@ def make_handler(hub, web_dir):
             self.end_headers()
             self.wfile.write(body)
 
-        def _websocket(self):
+        def _websocket(self, view):
             key = self.headers.get('Sec-WebSocket-Key')
             if not key or 'websocket' not in self.headers.get('Upgrade', '').lower():
                 return self._send(400, b'websocket upgrade expected', 'text/plain')
@@ -185,7 +234,7 @@ def make_handler(hub, web_dir):
             ws = WebSocket(self.connection, self.rfile)
             log('client connected from', self.client_address[0])
             try:
-                hub.attach(ws)
+                hub.attach(ws, view)
                 while True:
                     op, payload = ws.receive()
                     if op == OP_BINARY:

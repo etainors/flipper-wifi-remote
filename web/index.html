@@ -15,7 +15,7 @@
   <span class="pill" id="pill-lock" hidden title="Keypad lock of the Flipper desktop">unlocked</span>
   <button id="unlock" type="button" hidden title="Unlock the Flipper's keypad">Unlock</button>
   <span id="msg"></span>
-  <button id="takeover" type="button" hidden>Take control</button>
+  <button id="takeover" type="button" hidden title="Control the Flipper from this page; the current controller becomes a viewer">Take control</button>
   <span id="account">
     <a id="settings" class="btn" href="setup.html" hidden>Settings</a>
     <button id="logout" type="button" hidden>Log out</button>
@@ -43,7 +43,7 @@
   Hold 0.5 s = long press. <button id="png" type="button">Save PNG</button>
   <button id="tv" type="button" title="Screen-only window for a TV: cast it with Chrome's Cast tab">TV view</button>
   <button id="cast" type="button" hidden>Cast</button>
-  <label class="opt" title="When the Flipper is keypad-locked, unlock it before sending a key"><input type="checkbox" id="auto-unlock"> Unlock before keys</label></p>
+  <label class="opt" id="auto-unlock-opt" title="When the Flipper is keypad-locked, unlock it before sending a key"><input type="checkbox" id="auto-unlock"> Unlock before keys</label></p>
 
 <nav id="tabs">
   <button data-tab="files" class="on">Files</button>

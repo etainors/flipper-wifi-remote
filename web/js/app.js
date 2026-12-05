@@ -28,7 +28,34 @@ conn.addEventListener('close', () => {
   pill('pill-backend', false);
   if (!conn.takenOver) message('backend disconnected, retrying…');
 });
-$('takeover').addEventListener('click', () => { $('takeover').hidden = true; message('connecting…'); conn.connect(); });
+$('takeover').addEventListener('click', async () => {
+  $('takeover').hidden = true;
+  message(conn.open ? 'taking control…' : 'connecting…');
+  try {
+    await conn.takeControl();
+  } catch (err) {
+    message(`take control: ${err.message}`);
+    showRole();
+  }
+});
+
+// Viewer: another client (another tab, a script) controls the Flipper. This page keeps showing the screen
+// and feeding the TV view, but its controls are disabled until "Take control".
+const CONTROLS = ['disc', 'back', 'unlock', 'auto-unlock-opt', 'tab-files', 'tab-cli', 'tab-device'];
+function showRole() {
+  const viewer = conn.viewer;
+  document.body.classList.toggle('viewer', viewer);
+  for (const id of CONTROLS) $(id).inert = viewer;
+  $('takeover').hidden = !(viewer || conn.takenOver);
+  if (viewer) {
+    Object.keys(held).forEach(keyUp);
+    showLock(null);
+    message('watching: another client is in control');
+  } else if (conn.takenOver) {
+    message('another client took over the connection');
+  }
+}
+conn.addEventListener('role', () => showRole());
 conn.addEventListener('hello', (e) => {
   const h = e.detail;
   $('pill-backend').textContent = h.backend;
@@ -59,13 +86,13 @@ conn.addEventListener('status', (e) => {
   pill('pill-rpc', !!(s.flipper && s.rpc));
   $('screen').classList.toggle('stale', !(s.flipper && s.rpc));
   tvState();
-  $('takeover').hidden = !conn.takenOver;
-  if (conn.takenOver) message('another client took over the connection');
+  if (conn.viewer || conn.takenOver) showRole();
   else if (!s.flipper) message('Flipper not connected');
 });
 
 rpc.addEventListener('frame', (e) => { screen.draw(e.detail); tvSend({ type: 'frame', data: e.detail }); });
 rpc.addEventListener('session', async () => {
+  if (conn.viewer) return;  // the controller runs the screen stream; frames reach viewers too
   message('');
   try {
     await rpc.startScreenStream();
@@ -90,7 +117,7 @@ function send(key, type) {
   keyGate.then(() => rpc.input(key, type)).catch((err) => message(`input: ${err.message}`));
 }
 function keyDown(key) {
-  if (held[key]) return;
+  if (held[key] || conn.viewer) return;
   if ($('screen').classList.contains('bl-off')) {
     $('screen').classList.remove('bl-off');  // any key lights the Flipper's backlight
     tvState();

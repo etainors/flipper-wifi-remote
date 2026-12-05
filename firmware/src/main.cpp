@@ -1,8 +1,9 @@
 // flipper-wifi-remote firmware for the Flipper Zero Wi-Fi Dev Board (ESP32-S2).
 //
 // Serves the web app from the "assets" partition and forwards raw RPC bytes between one logged-in
-// browser (WebSocket /ws) and the Flipper, which it reaches through the Expansion Module protocol on the
-// GPIO header. The JSON control channel is the same as the desktop bridge's (docs/PROTOCOL.md section 2).
+// browser (WebSocket /ws, the controller) and the Flipper, which it reaches through the Expansion Module
+// protocol on the GPIO header. Other logged-in browsers may watch as viewers. The JSON control channel is
+// the same as the desktop bridge's (docs/PROTOCOL.md section 2).
 //
 // Settings live in NVS. The board either joins a Wi-Fi network (client mode) or opens its own access point
 // (access point mode). Without settings, or when the saved network does not work, it opens a
@@ -26,7 +27,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.3.1";
+constexpr const char* kVersion = "0.4.0";
 constexpr const char* kProtobuf = "0.25";
 
 // UART0 of the ESP32-S2 is wired to the Flipper's USART (GPIO header pins 13 TX / 14 RX).
@@ -59,15 +60,24 @@ uint32_t g_screen_shown_at = 0;
 uint32_t g_backlight_at = 0;         // last backlight nudge; key events right after it are our own
 constexpr uint32_t kScreenMaxMs = 5 * 60 * 1000;
 
-volatile uint32_t g_active = 0;  // id of the controlling WebSocket client, 0 = none
-volatile int g_active_slot = -1;  // its login slot
-
-struct Pending {
-    uint32_t id;
-    uint32_t since;
+// WebSocket peers. A peer that has not logged in yet has role RoleNone and is closed after kAuthWaitMs.
+// One logged-in peer is the controller (its binary messages reach the Flipper); the others are viewers,
+// which receive the Flipper's RPC bytes and statuses but whose binary messages are dropped. A controller
+// that is taken over becomes a viewer. When the controller leaves, the most recent viewer is promoted.
+enum Role : uint8_t { RoleNone, RoleController, RoleViewer };
+struct Peer {
+    uint32_t id;     // WebSocket client id, 0 = free
+    uint32_t since;  // millis() at connect (login timeout)
+    uint32_t order;  // increases each time the peer becomes a viewer: the highest is promoted first
+    int slot;        // login slot, -1 before login
+    Role role;
 };
-Pending g_pending[8];  // connected, not yet logged in
+constexpr int kMaxPeers = 5;  // e.g. one controller, three viewers, one logging in
+Peer g_peers[kMaxPeers];
+uint32_t g_order = 0;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
+
+volatile uint32_t g_active = 0;  // id of the controlling WebSocket client, 0 = none
 
 // ------------------------------------------------------------------------------------------ JSON ----
 
@@ -77,12 +87,13 @@ String to_string(const JsonDocument& doc) {
     return out;
 }
 
-String status_json(bool flipper, bool rpc, const char* reason) {
+String status_json(bool flipper, bool rpc, const char* reason, const char* role = nullptr) {
     JsonDocument doc;
     doc["type"] = "status";
     doc["flipper"] = flipper;
     doc["rpc"] = rpc;
     if (reason && *reason) doc["reason"] = reason;
+    if (role) doc["role"] = role;
     return to_string(doc);
 }
 
@@ -121,43 +132,96 @@ void send_fail(AsyncWebServerRequest* request, int code, const char* error) {
 
 // ------------------------------------------------------------------------------------- WebSocket ----
 
-void pending_add(uint32_t id) {
-    portENTER_CRITICAL(&g_mux);
-    int slot = 0;
-    for (int i = 0; i < 8; i++) {
-        if (!g_pending[i].id) { slot = i; break; }
-        if (g_pending[i].since < g_pending[slot].since) slot = i;
+// All Peer helpers expect g_mux to be held.
+Peer* peer_find(uint32_t id) {
+    for (auto& p : g_peers) {
+        if (p.id && p.id == id) return &p;
     }
-    g_pending[slot] = {id, millis()};
-    portEXIT_CRITICAL(&g_mux);
+    return nullptr;
 }
 
-void pending_remove(uint32_t id) {
-    portENTER_CRITICAL(&g_mux);
-    for (auto& p : g_pending) {
-        if (p.id == id) p.id = 0;
+Peer* newest_viewer() {
+    Peer* best = nullptr;
+    for (auto& p : g_peers) {
+        if (p.id && p.role == RoleViewer && (!best || p.order > best->order)) best = &p;
     }
-    portEXIT_CRITICAL(&g_mux);
+    return best;
 }
 
-// The client logged in: it becomes the controller and any previous controller is taken over.
-void activate(AsyncWebSocketClient* client, int slot) {
-    pending_remove(client->id());
+const char* role_name(uint32_t id) { return id == g_active ? "controller" : "viewer"; }
+
+// resetting: the RPC session is restarted right after, so it is reported down already. Otherwise a new
+// controller could send into the old session (e.g. start its screen stream) before the restart.
+void status_to(uint32_t id, const char* reason, bool resetting = false) {
+    bool rpc = expansion::rpc_up() && !resetting;
+    ws.text(id, status_json(expansion::flipper_up(), rpc, reason, role_name(id)));
+}
+
+// New connection: false if the peer table is full.
+bool peer_add(uint32_t id) {
+    bool ok = false;
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_peers) {
+        if (!p.id) {
+            p = {id, millis(), 0, -1, RoleNone};
+            ok = true;
+            break;
+        }
+    }
+    portEXIT_CRITICAL(&g_mux);
+    return ok;
+}
+
+// Makes `id` the controller. The previous controller (if any) becomes a viewer and is returned.
+uint32_t make_controller(uint32_t id) {
+    portENTER_CRITICAL(&g_mux);
     uint32_t old = g_active;
-    g_active = client->id();
-    g_active_slot = slot;
-    logf("ws: client %lu in control", (unsigned long)client->id());
-    if (old && old != client->id()) {
-        ws.text(old, status_json(true, false, "taken over"));
-        ws.close(old);
-        logf("ws: client %lu taken over", (unsigned long)old);
+    if (old == id) old = 0;
+    if (Peer* p = peer_find(old)) {
+        p->role = RoleViewer;
+        p->order = ++g_order;
     }
-    if ((old && old != client->id()) || g_screen_shown) {
+    if (Peer* p = peer_find(id)) p->role = RoleController;
+    g_active = id;
+    portEXIT_CRITICAL(&g_mux);
+    return old;
+}
+
+// `id` is now the controller; `old` was demoted to viewer. Both learn it, then the RPC session is reset
+// so that the new controller starts clean (statuses go to everyone).
+void announce_control(uint32_t id, uint32_t old, const char* reason) {
+    logf("ws: client %lu in control (%s)", (unsigned long)id, reason);
+    bool reset = old || g_screen_shown;
+    if (old) {
+        status_to(old, "taken over", true);
+        logf("ws: client %lu taken over, now a viewer", (unsigned long)old);
+    }
+    status_to(id, reason, reset);
+    if (reset) {
         g_screen_shown = false;
-        expansion::restart_rpc("reset");  // statuses go to the new client
-    } else {
-        client->text(status_json(expansion::flipper_up(), expansion::rpc_up(), "hello"));
+        expansion::restart_rpc("reset");
     }
+}
+
+// The client logged in. It becomes the controller (taking over any other), unless it asked to watch and
+// someone else is in control.
+void activate(AsyncWebSocketClient* client, int slot, bool view) {
+    uint32_t id = client->id();
+    portENTER_CRITICAL(&g_mux);
+    Peer* p = peer_find(id);
+    if (p) p->slot = slot;
+    bool as_viewer = view && g_active && g_active != id;
+    if (p && as_viewer && p->role != RoleViewer) {
+        p->role = RoleViewer;
+        p->order = ++g_order;
+    }
+    portEXIT_CRITICAL(&g_mux);
+    if (as_viewer) {
+        logf("ws: client %lu watching", (unsigned long)id);
+        status_to(id, "hello");
+        return;
+    }
+    announce_control(id, make_controller(id), "hello");
 }
 
 void handle_auth(AsyncWebSocketClient* client, JsonDocument& msg) {
@@ -184,7 +248,7 @@ void handle_auth(AsyncWebSocketClient* client, JsonDocument& msg) {
     answer["ok"] = slot >= 0;
     if (slot >= 0) answer["token"] = token;
     client->text(to_string(answer));
-    if (slot >= 0) activate(client, slot);
+    if (slot >= 0) activate(client, slot, !strcmp(msg["role"] | "", "viewer"));
 }
 
 void handle_text(AsyncWebSocketClient* client, const char* data, size_t len) {
@@ -197,8 +261,23 @@ void handle_text(AsyncWebSocketClient* client, const char* data, size_t len) {
     JsonVariantConst id = msg["id"];
     if (!strcmp(type, "auth")) {
         handle_auth(client, msg);
-    } else if (client->id() != g_active) {
+        return;
+    }
+    portENTER_CRITICAL(&g_mux);
+    Peer* p = peer_find(client->id());
+    Role role = p ? p->role : RoleNone;
+    portEXIT_CRITICAL(&g_mux);
+    if (role == RoleNone) {
         if (!id.isNull()) send_error(client, id, "auth required");
+    } else if (!strcmp(type, "control")) {
+        JsonDocument answer;
+        answer["type"] = "control";
+        if (!id.isNull()) answer["id"] = id;
+        answer["ok"] = true;
+        client->text(to_string(answer));
+        if (role == RoleViewer) announce_control(client->id(), make_controller(client->id()), "control");
+    } else if (role == RoleViewer) {
+        if (!id.isNull()) send_error(client, id, "viewer");  // viewers may only ask for control
     } else if (!strcmp(type, "txfree")) {
         JsonDocument answer;
         answer["type"] = "txfree";
@@ -217,24 +296,44 @@ void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType typ
     switch (type) {
         case WS_EVT_CONNECT:
             client->setCloseClientOnQueueFull(false);
+            if (!peer_add(client->id())) {
+                logf("ws: client %lu refused, too many connections", (unsigned long)client->id());
+                client->close();
+                break;
+            }
             client->text(hello_json());
-            pending_add(client->id());
             logf("ws: client %lu connected from %s", (unsigned long)client->id(),
                  client->remoteIP().toString().c_str());
             break;
-        case WS_EVT_DISCONNECT:
-            pending_remove(client->id());
-            if (g_active == client->id()) {
+        case WS_EVT_DISCONNECT: {
+            uint32_t id = client->id(), promoted = 0;
+            bool was_active = false;
+            portENTER_CRITICAL(&g_mux);
+            if (Peer* p = peer_find(id)) p->id = 0;
+            if (g_active == id) {
+                was_active = true;
                 g_active = 0;
-                g_active_slot = -1;
-                logf("ws: client %lu disconnected", (unsigned long)client->id());
+                if (Peer* v = newest_viewer()) {
+                    v->role = RoleController;
+                    promoted = g_active = v->id;
+                }
+            }
+            portEXIT_CRITICAL(&g_mux);
+            if (was_active) {
+                logf("ws: client %lu disconnected", (unsigned long)id);
+                if (promoted) {
+                    logf("ws: viewer %lu promoted", (unsigned long)promoted);
+                    status_to(promoted, "promoted", true);  // before the session restart's statuses
+                }
                 expansion::restart_rpc("client left");
             }
             break;
+        }
         case WS_EVT_DATA: {
             auto* info = static_cast<AwsFrameInfo*>(arg);
             if (info->message_opcode == WS_BINARY) {
-                if (client->id() == g_active) expansion::write(data, len);  // dropped before login
+                // Only the controller's bytes reach the Flipper; viewers' and unauthenticated ones are dropped.
+                if (client->id() == g_active) expansion::write(data, len);
             } else if (info->final && info->index == 0 && info->len == len) {
                 handle_text(client, reinterpret_cast<const char*>(data), len);
             }
@@ -246,13 +345,14 @@ void on_ws_event(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType typ
 }
 
 void close_unauthenticated() {
-    uint32_t now = millis();
-    for (auto& p : g_pending) {
-        if (p.id && now - p.since > kAuthWaitMs) {
-            ws.close(p.id);
-            p.id = 0;
-        }
+    uint32_t now = millis(), late[kMaxPeers];
+    int n = 0;
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_peers) {
+        if (p.id && p.role == RoleNone && now - p.since > kAuthWaitMs) late[n++] = p.id;
     }
+    portEXIT_CRITICAL(&g_mux);
+    for (int i = 0; i < n; i++) ws.close(late[i]);
 }
 
 // Hands the Flipper back to its user: ending the RPC session removes the virtual display.
@@ -268,6 +368,13 @@ void close_setup_screen(const char* why) {
 // Moves events from the Flipper link to the controlling client. Leaves them queued while the client's
 // send queue is full, so a slow browser slows the link instead of losing RPC messages.
 void pump_events() {
+    uint32_t viewers[kMaxPeers];
+    int nv = 0;
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_peers) {
+        if (p.id && p.role == RoleViewer) viewers[nv++] = p.id;
+    }
+    portEXIT_CRITICAL(&g_mux);
     for (int i = 0; i < 64; i++) {
         uint32_t id = g_active;
         AsyncWebSocketClient* client = id ? ws.client(id) : nullptr;
@@ -279,13 +386,21 @@ void pump_events() {
         if (type == expansion::EventStatus && size >= 1 && !(ev[0] & 2)) g_screen_shown = false;
         bool key = !client && g_screen_shown && type == expansion::EventRpc && millis() - g_backlight_at > 300 &&
                    setup_screen::is_input_event(ev, size);
-        if (client) {
-            if (type == expansion::EventRpc) {
-                client->binary(ev, size);
-            } else if (size >= 1) {
-                String reason(reinterpret_cast<const char*>(ev + 1), size - 1);
-                client->text(status_json(ev[0] & 1, ev[0] & 2, reason.c_str()));
-            }
+        String status;
+        if (type != expansion::EventRpc && size >= 1) {
+            String reason(reinterpret_cast<const char*>(ev + 1), size - 1);
+            if (client) client->text(status_json(ev[0] & 1, ev[0] & 2, reason.c_str(), "controller"));
+            status = status_json(ev[0] & 1, ev[0] & 2, reason.c_str(), "viewer");
+        } else if (client) {
+            client->binary(ev, size);
+        }
+        // Viewers never slow the link down: a viewer whose send queue is full misses whole RPC messages
+        // (the stream stays decodable, the next screen frame repairs the picture).
+        for (int v = 0; v < nv; v++) {
+            AsyncWebSocketClient* c = ws.client(viewers[v]);
+            if (!c || viewers[v] == id) continue;
+            if (status.length()) c->text(status);
+            else if (!c->queueIsFull()) c->binary(ev, size);
         }
         expansion::release(ev);
         if (key) close_setup_screen("key pressed");
@@ -386,10 +501,16 @@ void handle_login(AsyncWebServerRequest* request) {
 void handle_logout(AsyncWebServerRequest* request) {
     const AsyncWebHeader* h = request->getHeader("Authorization");
     int slot = h ? auth::logout(auth::bearer(h->value())) : -1;
-    if (slot >= 0 && slot == g_active_slot && g_active) {
-        uint32_t id = g_active;
-        ws.text(id, status_json(true, false, "logged out"));
-        ws.close(id);
+    uint32_t ids[kMaxPeers];
+    int n = 0;
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_peers) {
+        if (slot >= 0 && p.id && p.slot == slot) ids[n++] = p.id;
+    }
+    portEXIT_CRITICAL(&g_mux);
+    for (int i = 0; i < n; i++) {  // the controller and any viewer that used this token
+        ws.text(ids[i], status_json(true, false, "logged out"));
+        ws.close(ids[i]);
     }
     JsonDocument doc;
     doc["ok"] = true;
@@ -510,6 +631,11 @@ void handle_info(AsyncWebServerRequest* request) {
     doc["psram_free"] = ESP.getFreePsram();
     doc["rssi"] = WiFi.RSSI();
     doc["client"] = g_active != 0;
+    int viewers = 0;
+    portENTER_CRITICAL(&g_mux);
+    for (auto& p : g_peers) viewers += p.id && p.role == RoleViewer;
+    portEXIT_CRITICAL(&g_mux);
+    doc["viewers"] = viewers;
     JsonObject link = doc["link"].to<JsonObject>();
     link["flipper"] = expansion::flipper_up();
     link["rpc"] = expansion::rpc_up();
@@ -751,7 +877,7 @@ void loop() {
     static uint32_t last_cleanup = 0;
     if (millis() - last_cleanup > 1000) {
         last_cleanup = millis();
-        ws.cleanupClients(2);
+        ws.cleanupClients(kMaxPeers + 1);  // safety net; peer_add() refuses extra clients first
         close_unauthenticated();
     }
     if (g_restart_at && (int32_t)(millis() - g_restart_at) >= 0) {
