@@ -22,12 +22,14 @@
 
 ### Non-goals / 不做的事
 
-- Wireless attack or sniffing features. Use dedicated firmware for that (see §8, dual boot).
+- Wireless attacks: no frame injection, deauthentication, fake access points, captive portals or handshake
+  capture. The firmware never transmits raw 802.11 frames; the built-in Wi-Fi tools only listen (§11).
 - Access from outside the local network (no cloud relay, no port forwarding guidance).
 
 ---
 
-- 無線攻擊或監聽功能。這些交給專門的韌體（見 §8 雙開機）。
+- 無線攻擊：不做封包注入、deauth、偽 AP、強制入口網頁或握手擷取。韌體從不發送原始 802.11 封包；內建的 Wi-Fi 工具
+  只收不送（§11）。
 - 從區網外連入（不做雲端中繼，也不提供連接埠轉發教學）。
 
 ## 2. Overview / 總覽
@@ -137,7 +139,7 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 | Expansion client / Expansion 用戶端 | Implements the Expansion Module protocol (§4). / 實作 Expansion Module 協定（§4）。 |
 | Auth / 驗證 | Password login, session token, single active controller; other logged-in clients watch as viewers. / 密碼登入、session token、同時只允許一個控制者；其他已登入的用戶端以觀看者身分觀看。 |
 | OTA | Firmware A/B update and web asset upload (§6). / 韌體 A/B 更新與網頁資源上傳（§6）。 |
-| Boot switch / 開機切換 | Optional switch to another firmware slot (§8). / 可選：切換到另一個韌體槽（§8）。 |
+| Wi-Fi tools / Wi-Fi 工具 | Receive-only recon jobs, off by default (§11). / 只收不送的偵察工作，預設關閉（§11）。 |
 
 #### Setup and login / 設定與登入
 
@@ -355,16 +357,16 @@ protobuf 定義會鎖定在與支援的 Flipper 韌體相符的版本（見 [PRO
 
 ## 6. Flash layout and updates / Flash 配置與更新
 
-4 MB flash, partition table (`firmware/partitions.csv`; the firmware is about 875 KB of a 1088 KB slot):
+4 MB flash, partition table (`firmware/partitions.csv`; the firmware is about 980 KB of a 1088 KB slot):
 
-4 MB flash，分割表（`firmware/partitions.csv`；韌體約 875 KB，槽大小 1088 KB）：
+4 MB flash，分割表（`firmware/partitions.csv`；韌體約 980 KB，槽大小 1088 KB）：
 
 | Partition / 分割區 | Size / 大小 | Content / 內容 |
 |---|---|---|
 | bootloader, partition table, nvs, otadata | 64 KB | System / 系統 |
 | `web_a` | 1088 KB | Remote firmware, slot A / 遙控韌體 A 槽 |
 | `web_b` | 1088 KB | Remote firmware, slot B / 遙控韌體 B 槽 |
-| `other` | 1536 KB | Optional second firmware (§8) / 可選的第二個韌體（§8） |
+| `other` | 1536 KB | Reserved for a future second firmware (§8) / 保留給日後的第二個韌體（§8） |
 | `assets` | 320 KB | Web app files (LittleFS) / 網頁檔案（LittleFS） |
 
 App partitions are 64 KB aligned; the total is exactly 4096 KB.
@@ -461,19 +463,14 @@ Generic RPC plus generic CLI means **full control of the Flipper**, including de
   / 區網內不使用 TLS（實務上 ESP32-S2 的限制）；僅適用於可信任的家用網路。
 - The desktop bridge binds to `127.0.0.1` by default. / 桌面橋接程式預設只綁定 `127.0.0.1`。
 
-## 8. Dual boot with another firmware (optional) / 與其他韌體雙開機（可選）
+## 8. The `other` slot / `other` 槽
 
-The board has one radio. Wi-Fi tools that use promiscuous mode drop the station connection, so the remote and
-such tools cannot run at the same time. Instead of merging them, the `other` slot can hold a separate firmware:
+Reserved for a future second firmware; nothing writes to it, and updates only ever touch `web_a`/`web_b`.
+Tools that need the radio for themselves (monitor mode) do not need a second firmware: the remote firmware
+runs them as short jobs that leave the network and come back (§11).
 
-板子只有一顆無線晶片。使用混雜模式的 Wi-Fi 工具會中斷 station 連線，因此遙控和這類工具無法同時運作。與其合併，
-不如把另一個韌體放在 `other` 槽：
-
-- Remote → other: a button in the web app sets the boot partition and reboots.
-  / 遙控 → 其他韌體：網頁上的按鈕設定開機分割區並重開。
-- Other → remote: hold the board's BOOT button during reset, or a small patch adding a boot-switch command to
-  the other firmware. **[verify]** which approach is reliable.
-  / 其他韌體 → 遙控：重開時按住板子的 BOOT 鈕，或在另一個韌體加一個切換開機的小指令。**[verify]** 哪種方式可靠。
+保留給日後的第二個韌體；沒有任何東西會寫入它，更新只會動到 `web_a`／`web_b`。需要獨佔無線電的工具（監聽模式）
+不需要第二個韌體：遙控韌體把它們做成會暫時離開網路、再自己接回的短工作（§11）。
 
 ## 9. Casting to a TV / 投放到電視
 
@@ -507,3 +504,57 @@ Three ways to show the screen on a Google Cast device were compared:
   / 透過輔助 App 的功能（CLI、LED、震動）只能在沒有其他 App 執行時使用。
 - Screen refresh rate is limited by UART throughput (§4).
   / 畫面更新率受 UART 吞吐量限制（§4）。
+
+## 11. Built-in Wi-Fi tools / 內建 Wi-Fi 工具
+
+Off by default; switched on in **Settings**. With the switch off, every `/api/recon/*`
+request except the status and the switch is refused. The protocol is in [PROTOCOL.md](PROTOCOL.md) §2.5.
+
+預設關閉，在 **Settings** 開啟。關閉時，除了狀態與開關之外的 `/api/recon/*` 請求都會被拒絕。
+協定見 [PROTOCOL.md](PROTOCOL.md) §2.5。
+
+**Jobs / 工作.** Every tool is a job run by one task (`firmware/src/recon/`): one job at a time, the last four
+results kept in PSRAM. A job declares for its parameters how long it keeps the board off its network:
+/ 每個工具都是一個工作，由同一個 task 執行：一次一個，最近四個結果留在 PSRAM。工作會依參數宣告要讓板子離線多久：
+
+- **0 s:** the job stays connected (scans, LAN tools, diagnostics, CSI, fox hunt for an access point, monitor
+  on the home channel). / 保持連線（掃描、LAN、診斷、CSI、AP 的 fox hunt、在原本頻道上的 monitor）。
+- **N s:** the board broadcasts `leaving` over the WebSocket, waits 0.8 s, leaves (station: disconnect without
+  auto-reconnect; own access point: turned off), runs the job with a deadline of N s, turns promiscuous mode off
+  and rejoins. The page waits N s and then polls until the result is there (up to 2 minutes).
+  / 板子先在 WebSocket 廣播 `leaving`，等 0.8 秒後離線（station：中斷且不自動重連；自己的熱點：關閉），以 N 秒為期限
+  執行工作，關閉混雜模式後重新連上。網頁等 N 秒後輪詢，直到拿到結果（最多 2 分鐘）。
+
+While a job has the radio, the offline-to-setup-mode timer is held. Offline jobs are refused while a new
+firmware is still confirming itself (§6). A short press on BOOT stops the running job.
+/ 工作佔用無線電時，斷網轉設定模式的計時暫停。新韌體尚未確認自己時（§6）拒絕離線工作。短按 BOOT 可停止執行中的工作。
+
+**Limits / 界限.**
+
+- Receive only: no `esp_wifi_80211_tx`, no deauthentication, no fake access points.
+  / 只收不送：不呼叫 `esp_wifi_80211_tx`、不發 deauth、不開偽 AP。
+- EAPOL (key handshake) frames are counted but never stored, in results or pcap files.
+  / EAPOL（金鑰握手）封包只計數，絕不存入結果或 pcap。
+- Sweeps cover at most the /24 around the board's own address; the port scan reaches one host the user names,
+  only connects and reads the greeting (or sends one `GET /` on HTTP ports); TLS ports are only marked.
+  / 掃描範圍最多是板子位址所在的 /24；連接埠掃描只針對使用者指定的一台主機，只連線並讀取開頭訊息（HTTP 埠送一個
+  `GET /`）；TLS 埠只標示。
+- UPnP descriptions are fetched only from the device that announced them, on the board's own subnet.
+  / UPnP 說明只向發出公告的裝置本身、且在板子的子網路內取得。
+- A random MAC is never saved; a restart brings back the factory address.
+  / 隨機 MAC 不會儲存；重開機就回到出廠位址。
+
+**Memory / 記憶體.** Monitor state, the sighting log (4000 entries), the RSSI history (15 minutes at 1 Hz) and
+pcap files live in PSRAM. A capture takes at most 768 KB and keeps 384 KB free; after the capture the buffer
+shrinks to its size, and files nobody fetched for a minute are dropped when the next job starts.
+/ Monitor 狀態、目擊紀錄（4000 筆）、RSSI 變化（15 分鐘、每秒一筆）與 pcap 都放在 PSRAM。一次擷取最多 768 KB 並保留
+384 KB 空間；擷取後緩衝區縮成實際大小，一分鐘沒人下載的檔案會在下一個工作開始時釋放。
+
+**After a crash / 當機之後.** The last 2 KB of the log are kept in RTC memory, which survives a crash (not a
+power cycle); `/api/recon` shows them with the reset reason as `last_restart`.
+/ 日誌最後 2 KB 保存在 RTC 記憶體，當機重開後仍在（斷電則否）；`/api/recon` 以 `last_restart` 顯示它們與重開原因。
+
+**Vendor names / 廠牌名稱.** `web/data/oui.txt` is built by `tools/build_oui.mjs` from the IEEE MA-L registry
+(vendors with at least two prefix blocks, about 100 KB gzipped); the browser looks names up, the board does not.
+/ `web/data/oui.txt` 由 `tools/build_oui.mjs` 從 IEEE MA-L 登錄資料產生（至少有兩個區塊的廠商，gzip 後約 100 KB）；
+由瀏覽器查詢，板子不查。

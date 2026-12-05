@@ -197,18 +197,56 @@ file, wrong size and wrong SHA-256 are refused without a restart. Details in
 （web_a → web_b → web_a，各約 45 秒，皆已確認）、`deploy.mjs --broken-test`（永遠不確認的映像跑約 90 秒後，板子自動回到
 先前的槽）。未登入、錯誤檔案、大小不符與 SHA-256 不符都會被拒絕，且不會重開。細節見 [ARCHITECTURE.md](ARCHITECTURE.md) §6。
 
-## Phase 6 — Dual boot (optional) / 雙開機（可選）
+## Phase 6 — Built-in Wi-Fi tools / 內建 Wi-Fi 工具
 
-- Place a second firmware in the `other` slot; boot switch from the web app.
-- Return path: BOOT-button-at-reset detection, or a small patch for the other firmware.
+The board has one radio, so tools that listen in monitor mode cannot run while it stays on its network. Instead
+of a second firmware, the remote firmware runs such tools itself as short **jobs**: a job that needs the radio
+leaves the network, does its work, rejoins by itself and keeps the result for the web page. Receive only:
+the firmware never transmits raw 802.11 frames.
+
+- Switch in **Settings** (off by default); every API needs the login.
+- Networks: access point scan (active/passive, one channel), lists of access points, stations and hosts
+  (select, add, save/load as JSON), channel congestion chart, sighting log as CSV.
+- Monitor (leaves the network unless on its home channel): beacons, probe requests, deauth/disassoc frames,
+  stations, SAE networks, Pwnagotchi beacons, rogue-AP signs, multi-SSID access points, tracked MACs,
+  packet counts per channel, pcap download (EAPOL frames never stored).
+- Find: fox hunt for an access point or station, motion sensing from CSI, FTM distance, Remote ID drones.
+- LAN: ping and ARP sweeps of the board's own subnet, port scan with read-only service banners, device names
+  (mDNS, SSDP/UPnP, NetBIOS) and vendors (IEEE OUI table), Wake-on-LAN.
+- Tools: DNS lookup, traceroute, connectivity check, RSSI history of the board's own connection, random MAC
+  with restore (not saved), chip temperature in the Device tab.
+- The `other` slot stays reserved for a future second firmware.
 
 ---
 
-- 在 `other` 槽放第二個韌體；從網頁切換開機。
-- 切回方式：重開時偵測 BOOT 鈕，或替另一個韌體加一個小修改。
+板子只有一顆無線晶片，監聽模式的工具無法在連著網路時執行。與其做第二個韌體，遙控韌體自己把這類工具做成短暫的
+**工作（job）**：需要無線電的工作先離開網路、做完後自己接回，結果留給網頁取用。只收不送：韌體從不發送原始
+802.11 封包。
 
-**Done when / 完成條件:** both firmwares can be switched back and forth without USB.
-/ 不接 USB 也能在兩個韌體之間來回切換。
+- 在 **Settings** 開啟（預設關閉）；所有 API 都要登入。
+- Networks：AP 掃描（主動／被動、指定頻道）、AP／裝置／主機清單（勾選、新增、以 JSON 存檔／載入）、頻道擁擠圖、
+  CSV 目擊紀錄。
+- Monitor（除非在原本的頻道，否則會暫時離線）：beacon、probe request、deauth／disassoc 封包、裝置、SAE 網路、
+  Pwnagotchi beacon、疑似偽 AP、多 SSID 的 AP、追蹤指定 MAC、各頻道封包數、下載 pcap（EAPOL 封包一律不存）。
+- Find：AP 或裝置的訊號尋找（fox hunt）、CSI 動態偵測、FTM 測距、Remote ID 無人機。
+- LAN：板子所在子網路的 ping 與 ARP 掃描、連接埠掃描與唯讀的服務資訊、裝置名稱（mDNS、SSDP/UPnP、NetBIOS）
+  與廠牌（IEEE OUI 表）、Wake-on-LAN。
+- Tools：DNS 查詢、traceroute、連線測試、板子本身連線的 RSSI 變化圖、隨機 MAC 與還原（不儲存）、Device 分頁的晶片溫度。
+- `other` 槽保留給日後的第二個韌體。
+
+**Done when / 完成條件:** every tool works on the real board, the board comes back by itself after each
+offline job, and A/B updates with rollback still work.
+/ 每個工具都在實機上可用、每次離線工作後板子都會自己接回，A/B 更新與 rollback 仍然正常。
+
+**Status / 狀態: done.** Firmware 0.6.x, details in [ARCHITECTURE.md](ARCHITECTURE.md) §11 and
+[PROTOCOL.md](PROTOCOL.md) §2.5. Checked on the real board: every job, offline monitor jobs (back about 2 s
+after the end), three pcap captures in a row, MAC change and restore, and `deploy.mjs --broken-test`. FTM
+could only be checked against access points that refuse it (none nearby offers it), and Remote ID decoding
+only with test data.
+
+**完成。** 韌體 0.6.x，細節見 [ARCHITECTURE.md](ARCHITECTURE.md) §11 與 [PROTOCOL.md](PROTOCOL.md) §2.5。已在實機
+驗證：所有工作、離線的 monitor 工作（結束後約 2 秒接回）、連續三次 pcap 擷取、MAC 變更與還原，以及
+`deploy.mjs --broken-test`。FTM 只能對拒絕 FTM 的 AP 測試（附近沒有支援的），Remote ID 解碼只用測試資料驗證。
 
 ## Phase 7 — Public release / 公開發布
 

@@ -433,7 +433,7 @@ Requests with a body use `application/x-www-form-urlencoded` (uploads: `applicat
 | `GET /api/scan[?refresh=1]` | open in setup mode, else login / 設定模式公開，否則需登入 | `{state: "scanning"}` or `{state: "done", networks: [{ssid, rssi, secure}]}`; poll until done. / 輪詢直到完成。 |
 | `POST /api/setup` `wifi_mode`, `ssid`, `wifi_password`, `ap_ssid`, `ap_password`, `admin_password`, `hostname`, `port`, `current_password` | first setup: open; later: login or `current_password` / 首次設定公開；之後需登入或 `current_password` | Saves and reboots. `wifi_mode` is `client` (join `ssid`) or `ap` (open the access point `ap_ssid` with the WPA2 password `ap_password`, 8–63 characters). Empty `wifi_password` with the saved `ssid`, or empty `ap_password`, keeps the saved one; empty `admin_password` keeps the current one (required the first time, 8–64 characters). / 儲存並重開機。`wifi_mode` 為 `client`（連上 `ssid`）或 `ap`（開自己的熱點 `ap_ssid`，WPA2 密碼 `ap_password`，8–63 字元）。`ssid` 不變且 `wifi_password` 空白、或 `ap_password` 空白時沿用；`admin_password` 空白則沿用（首次必填，8–64 字元）。 |
 | `POST /api/factory-reset` | login / 需登入 | Erases all settings and reboots into setup mode. / 清除所有設定並重開進設定模式。 |
-| `GET /api/info` | login / 需登入 | Link statistics (measurements). / 連線統計（量測用）。 |
+| `GET /api/info` | login / 需登入 | Link statistics (measurements) and `temperature_c` (chip). / 連線統計（量測用）與晶片溫度 `temperature_c`。 |
 | `POST /api/baud?value=` | login / 需登入 | Change the Expansion baud rate (measurements). / 變更 Expansion 速率（量測用）。 |
 | `GET /api/ota` | login / 需登入 | `{ok, version, running, state, boot, other: {slot, state, version}, rolled_back_from, rollback_possible, assets_size, busy, uptime_ms}`. `state` of a slot: `"valid"`, `"pending"` (new image, not confirmed yet), `"aborted"`/`"invalid"` (rolled back), `"undefined"` (flashed over USB). `other.version` is `null` when the slot holds no image of this firmware. / 槽的狀態：`"valid"`、`"pending"`（新映像尚未確認）、`"aborted"`/`"invalid"`（已 rollback）、`"undefined"`（USB 燒錄）。另一槽沒有本韌體映像時 `other.version` 為 `null`。 |
 | `POST /api/ota/firmware` | login / 需登入 | Body: the raw application image (`firmware.bin`), `application/octet-stream`, optional `X-Content-SHA256: <hex>`. Written to the inactive A/B slot, checked, made the boot partition; answer `{ok, slot, version, sha256, reboot: true}`, then the board restarts. 409 while another upload runs or while the running image is still pending. / 內容為原始映像；寫入未執行的 A/B 槽、檢查、設為開機分割區；回覆後板子重開。另一個上傳進行中或執行中的映像尚未確認時回 409。 |
@@ -441,6 +441,58 @@ Requests with a body use `application/x-www-form-urlencoded` (uploads: `applicat
 
 Static files (the web app, `login.html`, `setup.html`) are open, so that the login page can load.
 / 靜態檔案（網頁、`login.html`、`setup.html`）公開，登入頁才能載入。
+
+### 2.5 Wi-Fi tools (Wi-Fi board) / Wi-Fi 工具（Wi-Fi 板）
+
+Shown to the web app by `caps.recon` in `hello` (true when switched on). All requests need the login; with the
+switch off only `GET /api/recon` and `POST /api/recon/enable` are answered (403 otherwise). Design in
+[ARCHITECTURE.md](ARCHITECTURE.md) §11.
+
+由 `hello` 的 `caps.recon` 告知網頁（開啟時為 true）。所有請求都需登入；開關關閉時只回應 `GET /api/recon` 與
+`POST /api/recon/enable`（其餘回 403）。設計見 [ARCHITECTURE.md](ARCHITECTURE.md) §11。
+
+| Request / 請求 | Purpose / 用途 |
+|---|---|
+| `GET /api/recon` | `{enabled, running, radio_busy, psram_free, heap_free, network: {mode, connected, channel, rssi, ip, netmask, gateway, bssid, mac, mac_factory, mac_changed}, temperature_c, log_entries, uptime_ms, tools: [names], jobs: [summary…], last_restart: {reason, log}}` |
+| `POST /api/recon/enable` `enabled=0\|1` | Switch (saved). Turning it off stops a running job. / 開關（會儲存）；關閉時停止執行中的工作。 |
+| `POST /api/recon/start` `job`, `params` (JSON) | `{ok, id, job, offline_s}`; 400 for bad parameters, 409 while another job runs. `offline_s` > 0: the board leaves its network for that long. / 參數錯誤回 400，另一個工作執行中回 409；`offline_s` > 0 表示板子會離線這麼久。 |
+| `GET /api/recon/job?id=` | Summary `{id, job, state, progress, started_ms, elapsed_ms, offline_s, error, blob}` plus `result` once ended. `state`: `running`, `done`, `failed`, `stopped`. 404: unknown id (or the board restarted). / 結束後附 `result`；404 表示 id 不存在（或板子重開過）。 |
+| `GET /api/recon/blob?id=` | The job's file (pcap), when its summary has `blob`. / 工作的檔案（pcap）。 |
+| `POST /api/recon/stop` | Asks the running job to stop; it keeps what it found. / 要求停止，已找到的結果保留。 |
+| `GET /api/recon/log` | Sighting log, CSV `uptime_ms,bssid,ssid,channel,rssi,auth`; header `X-Board-Uptime`. / 目擊紀錄 CSV。 |
+| `POST /api/recon/log/clear` | Clears the sighting log. / 清除目擊紀錄。 |
+| `GET /api/recon/rssi` | `{interval_ms, uptime_ms, samples: [dBm\|null…]}`, oldest first, 15 minutes. / 板子本身連線的 RSSI，舊到新。 |
+| `POST /api/recon/wol` `mac` | Sends a Wake-on-LAN packet to the subnet broadcast address (ports 9 and 7). / 對子網路廣播位址送 Wake-on-LAN。 |
+
+Jobs and their parameters (all optional unless marked) / 工作與參數（未標示者皆可省略）:
+
+| Job / 工作 | Off network / 離線 | Parameters / 參數 | Result / 結果 |
+|---|---|---|---|
+| `scan` | no / 否 | `passive`, `dwell` (ms), `channel` | `aps: [{bssid, ssid, ch, ch2, rssi, auth, cipher, phy, wps, ftm, country}]` |
+| `monitor` | yes, unless `channel` is the home channel / 是（除非在原本頻道） | `seconds` 5–120, `channel` (0 = hop), `dwell` ms, `pcap` (`beacon`, `probe`, `deauth`, `mgmt`, `all`), `track` [MAC…] | `counts`, `per_channel`, `aps` (with `notes`: SAE, hidden, Pwnagotchi, rogue AP?, multi-SSID), `stations` (`bssid`, `probes`), `deauths`, `tracked`, `pwnagotchi` [JSON text], `remote_id` [{mac, rssi, ch, ie (hex)}], `pcap_bytes`; file `capture.pcap` (radiotap, uptime timestamps) |
+| `fox` | for a station off its home channel / 追蹤不在原本頻道的裝置時 | `target` (MAC, required), `kind` (`ap`/`station`), `channel`, `seconds` 5–300 | `rssi` [dBm\|null] every `interval_ms`, `best`, `channel`; WebSocket events `{rssi}` |
+| `csi` | no / 否 | `seconds` 5–120 | `motion` [per mille\|null], `frames` [count]; events `{motion, frames}` |
+| `ftm` | unless on the home channel / 除非在原本頻道 | `bssid`, `channel` (required), `frames`, `rounds` 1–10 | `rounds: [{cm, rtt_ns, rssi, frames} or {error}]`, `avg_cm` |
+| `ping` | no / 否 | `ips` [..], `timeout`, `tries` | `hosts: [{ip, rtt}]`, `swept` |
+| `arp` | no / 否 | `ips` [..] | `hosts: [{ip, mac}]`, `swept` |
+| `ports` | no / 否 | `ip` (required), `ports` (`common`, `all`, `1-1024`, `22,80`), `banners`, `timeout` | `open: [{port, service, banner \| http: {status, server, title} \| tls}]`, `scanned`, `closed`, `filtered`; events `{open}` |
+| `names` | no / 否 | `mdns`, `ssdp`, `netbios`, `wait` | `hosts: {ip: {hostname, name, model, manufacturer, services, upnp, server, netbios, workgroup}}` |
+| `dns` | no / 否 | `name` (required) | `addresses`, `ms`, `dns_servers` |
+| `trace` | no / 否 | `host` (required), `max_hops` | `ip`, `hops: [{ttl, ip, ms: [3]}]`, `reached`; events `{hop, ip}` |
+| `check` | no / 否 | `name` (default `example.com`) | `gateway {replies, min, avg, max}`, `dns {ok, ms, ip}`, `tcp {port: 443, ms: [3]}`, `rssi`, `channel` |
+| `mac` | yes, about 4 s / 是，約 4 秒 | `action` (`random`/`restore`, required) | `before`, `mac`. The router may hand out a new IP. / 路由器可能配發新 IP。 |
+| `radio-test` | when `offline` / `offline` 時 | `seconds`, `offline` | Checks the leave/rejoin path. / 驗證離線與接回流程。 |
+
+WebSocket text messages about jobs (`job_id`, not `id`, so they never match a request) / 關於工作的 WebSocket 文字訊息：
+
+```json
+{"type": "recon", "job_id": 7, "job": "monitor", "state": "leaving", "seconds": 20}
+{"type": "recon", "job_id": 7, "job": "fox", "state": "event", "rssi": -52}
+{"type": "recon", "job_id": 7, "job": "monitor", "state": "done"}
+```
+
+`state` is `leaving`, `event` (live data, only while connected), `done`, `failed` or `stopped`.
+/ `state` 為 `leaving`、`event`（即時資料，只在連線時送出）、`done`、`failed` 或 `stopped`。
 
 ## 3. Helper FAP protocol / 輔助 App 協定
 

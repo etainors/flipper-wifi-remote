@@ -5,9 +5,9 @@ expansion module — no USB cable to a computer required.
 
 用官方 Wi-Fi 開發板（ESP32-S2）當作擴充模組，透過 Wi-Fi 從瀏覽器遙控 Flipper Zero，不需要用 USB 接電腦。
 
-> **Status / 狀態:** Phases 1–5 done: web app over USB, helper app, Wi-Fi board firmware with setup page and
-> login, updates over Wi-Fi with rollback. See the [development plan](docs/ROADMAP.md).
-> / 第 1–5 階段完成：USB 網頁、輔助 App、含設定頁與登入的 Wi-Fi 板韌體、可 rollback 的 Wi-Fi 更新。
+> **Status / 狀態:** Phases 1–6 done: web app over USB, helper app, Wi-Fi board firmware with setup page and
+> login, updates over Wi-Fi with rollback, built-in Wi-Fi tools. See the [development plan](docs/ROADMAP.md).
+> / 第 1–6 階段完成：USB 網頁、輔助 App、含設定頁與登入的 Wi-Fi 板韌體、可 rollback 的 Wi-Fi 更新、內建 Wi-Fi 工具。
 > 見[開發計劃](docs/ROADMAP.md)。
 
 ## Idea / 構想
@@ -166,6 +166,24 @@ node tools/deploy.mjs --status       # firmware version and slots / 韌體版本
 - **Settings** 頁的 **Updates** 區也能上傳同樣的檔案（選 `firmware.bin` 或 `littlefs.bin`），並顯示韌體版本與執行中的槽位。
 - 萬一出了問題，照上面用 USB 燒錄一定可以救回。
 
+## Wi-Fi tools / Wi-Fi 工具
+
+Turn on **Wi-Fi tools** in **Settings** and reload the remote: a **Wi-Fi** tab appears with Networks, Monitor,
+Find, LAN and Tools (scans, monitor mode with pcap, fox hunt, motion sensing, LAN sweeps, port scan, device
+names, diagnostics). They only listen: the board never sends deauthentication or other raw Wi-Fi frames and
+never stores key handshakes. Tools that need the radio take the board off your network for the time you choose
+(the page says so first) and the board comes back by itself.
+
+**Use them only on networks and devices you own or have permission to test.** Scanning other people's
+networks or devices may be illegal where you live.
+
+在 **Settings** 開啟 **Wi-Fi tools** 並重新載入遙控頁，就會出現 **Wi-Fi** 分頁，內有 Networks、Monitor、Find、LAN、Tools
+（掃描、可下載 pcap 的監聽模式、訊號尋找、動態偵測、區網掃描、連接埠掃描、裝置名稱、網路診斷）。這些工具只收不送：
+板子絕不發送 deauth 或其他原始 Wi-Fi 封包，也不儲存金鑰握手。需要無線電的工具會讓板子在你選的時間內離開網路
+（網頁會先提醒），結束後板子會自己接回。
+
+**只在你擁有或已獲授權測試的網路與裝置上使用。** 掃描他人的網路或裝置在你所在的地區可能違法。
+
 ## Documents / 文件
 
 - [Architecture / 架構](docs/ARCHITECTURE.md)
@@ -179,7 +197,7 @@ web/          Static web app (RPC client, UI)            靜態網頁（RPC 用�
 firmware/     ESP32-S2 firmware (PlatformIO)              ESP32-S2 韌體
 bridge/       Desktop USB bridge (Python)                 桌面 USB 橋接程式
 helper-fap/   Flipper helper app for CLI commands (ufbt)  執行 CLI 指令的 Flipper 輔助 App
-tools/        deploy.mjs: build and update over Wi-Fi         建置並透過 Wi-Fi 更新
+tools/        deploy.mjs (update over Wi-Fi), build_oui.mjs   透過 Wi-Fi 更新、產生廠牌表
 docs/         Design documents                            設計文件
 ```
 
