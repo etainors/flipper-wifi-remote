@@ -32,6 +32,9 @@ const JobType kJobs[] = {
     {"trace", trace_run, trace_leaves, 120},
     {"check", check_run, check_leaves, 60},
     {"monitor", monitor_run, monitor_leaves, 130},
+    {"fox", fox_run, fox_leaves, 310},
+    {"csi", csi_run, csi_leaves, 130},
+    {"ftm", ftm_run, ftm_leaves, 40},
 };
 
 }  // namespace

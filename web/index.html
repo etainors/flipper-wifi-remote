@@ -138,6 +138,7 @@
   <nav class="subtabs" id="w-sub">
     <button data-sub="networks" class="on">Networks</button>
     <button data-sub="monitor">Monitor</button>
+    <button data-sub="find">Find</button>
     <button data-sub="lan">LAN</button>
     <button data-sub="tools">Tools</button>
   </nav>
@@ -225,6 +226,49 @@
     </div>
     <h3>Stations <span class="count" id="w-sta-count"></span></h3>
     <div class="scroll"><table class="wtable" id="w-stations"><tbody></tbody></table></div>
+  </div>
+
+  <div class="sub" id="w-find">
+    <h3>Fox hunt</h3>
+    <div class="row">
+      <input id="w-fox-mac" placeholder="MAC AA:BB:CC:DD:EE:FF" size="19" spellcheck="false">
+      <select id="w-fox-kind"><option value="ap">Access point</option><option value="station">Station</option></select>
+      <select id="w-fox-ch"><option value="0">Any channel</option><option value="1">Channel 1</option><option value="2">Channel 2</option><option value="3">Channel 3</option><option value="4">Channel 4</option><option value="5">Channel 5</option><option value="6">Channel 6</option><option value="7">Channel 7</option><option value="8">Channel 8</option><option value="9">Channel 9</option><option value="10">Channel 10</option><option value="11">Channel 11</option><option value="12">Channel 12</option><option value="13">Channel 13</option></select>
+      <label class="opt">Seconds <input id="w-fox-sec" value="60" size="3" inputmode="numeric"></label>
+      <button id="w-fox-sel" title="Use the ticked station or access point">Ticked</button>
+      <button id="w-fox-run" data-run>Start</button>
+    </div>
+    <div class="meter"><i id="w-fox-bar"></i></div>
+    <p class="big" id="w-fox-now">—</p>
+    <svg class="rssi" viewBox="0 0 300 100" preserveAspectRatio="none"><path id="w-fox-line"/></svg>
+    <p class="hint" id="w-fox-note">Walk around with the Flipper: the number rises as you get closer. Access points are
+      followed with short scans (the board stays connected); a station is heard in monitor mode on its channel.</p>
+    <h3>Motion</h3>
+    <div class="row">
+      <label class="opt">Seconds <input id="w-csi-sec" value="30" size="3" inputmode="numeric"></label>
+      <button id="w-csi-run" data-run>Start</button>
+      <span class="big" id="w-csi-now">—</span>
+    </div>
+    <svg class="rssi" viewBox="0 0 300 100" preserveAspectRatio="none"><path id="w-csi-line"/></svg>
+    <p class="hint" id="w-csi-note">Uses the channel state information of frames from the router: people moving
+      between the board and the router change it. The board stays connected.</p>
+    <h3>Distance (FTM)</h3>
+    <div class="row">
+      <input id="w-ftm-bssid" placeholder="BSSID of an FTM access point" size="22" spellcheck="false">
+      <select id="w-ftm-ch"><option value="0">Its channel</option><option value="1">Channel 1</option><option value="2">Channel 2</option><option value="3">Channel 3</option><option value="4">Channel 4</option><option value="5">Channel 5</option><option value="6">Channel 6</option><option value="7">Channel 7</option><option value="8">Channel 8</option><option value="9">Channel 9</option><option value="10">Channel 10</option><option value="11">Channel 11</option><option value="12">Channel 12</option><option value="13">Channel 13</option></select>
+      <button id="w-ftm-run" data-run>Measure</button>
+      <button id="w-ftm-list">Which support it?</button>
+    </div>
+    <pre class="out" id="w-ftm-out"></pre>
+    <h3>Drones (Remote ID)</h3>
+    <div class="row">
+      <label class="opt">Seconds <input id="w-rid-sec" value="30" size="3" inputmode="numeric"></label>
+      <select id="w-rid-ch"><option value="6">Channel 6</option><option value="0">All channels</option></select>
+      <button id="w-rid-run" data-run>Listen</button>
+    </div>
+    <div class="scroll"><table class="wtable" id="w-rid"><tbody></tbody></table></div>
+    <p class="hint">Drones broadcasting Remote ID over Wi-Fi beacons (ASTM F3411), usually on channel 6. Bluetooth
+      Remote ID is not received.</p>
   </div>
 
   <div class="sub" id="w-lan">

@@ -9,6 +9,7 @@ import { initNetworks } from './networks.js';
 import { initLan } from './lan.js';
 import { initTools } from './tools.js';
 import { initMonitor } from './monitor.js';
+import { initFind } from './find.js';
 import { loadVendors } from './vendor.js';
 
 const STORE = 'fwr-recon-lists';
@@ -171,6 +172,7 @@ export function initRecon(conn) {
   }));
   initNetworks(ctx);
   initMonitor(ctx);
+  initFind(ctx);
   initLan(ctx);
   initTools(ctx);
   renderAll();

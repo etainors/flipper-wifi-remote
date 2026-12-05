@@ -41,6 +41,12 @@ int check_leaves(const JsonDocument& p, String& why);
 void check_run(Ctx& ctx);
 int monitor_leaves(const JsonDocument& p, String& why);
 void monitor_run(Ctx& ctx);
+int fox_leaves(const JsonDocument& p, String& why);
+void fox_run(Ctx& ctx);
+int csi_leaves(const JsonDocument& p, String& why);
+void csi_run(Ctx& ctx);
+int ftm_leaves(const JsonDocument& p, String& why);
+void ftm_run(Ctx& ctx);
 
 // Diagnostics outside jobs (diag.cpp)
 void rssi_tick(bool radio_busy);         // 1 Hz sample of the board's own connection

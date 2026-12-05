@@ -123,3 +123,28 @@ test('monitor helpers: pcap times to wall clock, Pwnagotchi fields', () => {
   assert.deepEqual(pwnInfo('{"name":"pwny","version":"1.5.5","pwnd_tot":3,"face":"(^_^)"}'), { name: 'pwny', version: '1.5.5', pwnd: 3, face: '(^_^)' });
   assert.equal(pwnInfo('{broken').name, '{broken');
 });
+
+import { decodeRemoteId, meter } from '../js/recon/find.js';
+
+test('Remote ID message pack decoding and the fox-hunt meter', () => {
+  const msg = (type, fill) => { const m = new Uint8Array(25); m[0] = type << 4 | 2; fill(m, new DataView(m.buffer)); return m; };
+  const basic = msg(0, (m) => { m[1] = 1 << 4 | 2; m.set([...'SN123'].map((c) => c.charCodeAt(0)), 2); });
+  const loc = msg(1, (m, v) => { m[1] = 2; m[2] = 10; m[3] = 40; v.setInt32(5, 251234567, true); v.setInt32(9, 1215000000, true); v.setUint16(15, 2200, true); });
+  const sys = msg(4, (m, v) => { v.setInt32(2, 251000000, true); v.setInt32(6, 1214000000, true); });
+  const pack = [0xfa, 0x0b, 0xbc, 0x0d, 7, 0xf2, 25, 3, ...basic, ...loc, ...sys];
+  const hex = pack.map((x) => x.toString(16).padStart(2, '0')).join('');
+  const d = decodeRemoteId(hex);
+  assert.equal(d.uas_id, 'SN123');
+  assert.equal(d.id_type, 'serial number');
+  assert.equal(d.ua_type, 'multirotor/helicopter');
+  assert.equal(d.dir, 190);
+  assert.equal(d.speed_ms, 10);
+  assert.equal(d.lat, 25.1234567);
+  assert.equal(d.lon, 121.5);
+  assert.equal(d.alt_m, 100);
+  assert.equal(d.op_lat, 25.1);
+  assert.deepEqual(decodeRemoteId('00112233'), {});
+  assert.equal(meter(-95), 0);
+  assert.equal(meter(-35), 100);
+  assert.equal(meter(null), 0);
+});
