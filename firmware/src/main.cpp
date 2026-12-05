@@ -24,6 +24,7 @@
 #include "expansion.h"
 #include "log.h"
 #include "ota.h"
+#include "recon/recon.h"
 #include "setup_screen.h"
 #include "version.h"
 
@@ -110,6 +111,7 @@ String hello_json() {
     caps["auth"] = "password";
     caps["ota"] = true;  // POST /api/ota/firmware and /api/ota/assets (docs/PROTOCOL.md §2.4)
     caps["tx_window"] = expansion::tx_size();  // the web app asks "txfree" before sending more
+    caps["recon"] = recon::enabled();          // Wi-Fi tools (docs/PROTOCOL.md §2.5)
     return to_string(doc);
 }
 
@@ -646,6 +648,7 @@ void handle_info(AsyncWebServerRequest* request) {
     doc["heap_free"] = ESP.getFreeHeap();
     doc["heap_min"] = ESP.getMinFreeHeap();
     doc["psram_free"] = ESP.getFreePsram();
+    doc["temperature_c"] = recon::chip_temperature();
     doc["rssi"] = WiFi.RSSI();
     doc["client"] = g_active != 0;
     int viewers = 0;
@@ -701,6 +704,7 @@ void start_http(uint16_t port) {
     server->on("/api/info", HTTP_GET, handle_info);
     server->on("/api/baud", HTTP_POST, handle_baud);
     ota::add_routes(server, session);
+    recon::add_routes(server, session);
     // In setup mode the start page is the setup page, until an admin password exists: then the remote can be
     // used over the setup access point too (it asks for the login).
     server->rewrite("/", "/setup.html").setFilter([](AsyncWebServerRequest*) {
@@ -812,6 +816,10 @@ void setup_mode_tick() {
 
 void normal_mode_tick() {
     static uint32_t last_ok = 0, last_report = 0;
+    if (recon::radio_busy()) {  // a Wi-Fi tool has the radio; the offline timer starts again afterwards
+        last_ok = millis();
+        return;
+    }
     if (g_own_ap) {
         if (millis() - last_report > 30000) {
             last_report = millis();
@@ -846,13 +854,36 @@ void boot_button_tick() {
             g_restart_at = millis() + 100;
         }
     } else {
-        if (pressed_since && millis() - pressed_since > 50 && millis() - pressed_since < 2000 && g_setup_mode &&
-            !g_screen_shown) {
+        bool short_press = pressed_since && millis() - pressed_since > 50 && millis() - pressed_since < 2000;
+        if (short_press && !g_setup_mode) {
+            logf("BOOT pressed: stopping the running Wi-Fi tool, if any");
+            recon::stop_current();
+        }
+        if (short_press && g_setup_mode && !g_screen_shown) {
             g_screen_closed = false;
             g_screen_forced = true;
             logf("BOOT pressed: showing the setup screen again");
         }
         pressed_since = 0;
+    }
+}
+
+// Wi-Fi tools that use the radio on other channels take the board off its network for a while.
+void leave_network() {
+    if (g_own_ap) {
+        WiFi.enableAP(false);
+    } else {
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect();
+    }
+}
+
+void rejoin_network() {
+    if (g_own_ap) {
+        start_own_ap();
+    } else {
+        WiFi.setAutoReconnect(true);
+        begin_station();
     }
 }
 
@@ -870,6 +901,8 @@ void setup() {
     WiFi.persistent(false);  // settings come from our own NVS namespace only
     on_wifi_events();
     const config::Settings& s = config::get();
+    recon::begin({notify_logged_in, leave_network, rejoin_network, [] { return !ota::pending_verify(); },
+                  config::complete() && s.ap_mode});
     if (config::complete() && s.ap_mode) {
         start_own_ap();
         if (MDNS.begin(s.hostname.c_str())) MDNS.addService("http", "tcp", s.port);

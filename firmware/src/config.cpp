@@ -36,6 +36,7 @@ void load() {
     g_settings.ap_password = p.getString("appass", "");
     g_settings.hostname = p.getString("host", kDefaultHostname);
     g_settings.port = p.getUShort("port", kDefaultPort);
+    g_settings.recon = p.getBool("recon", false);
     g_settings.has_admin = p.getBytesLength("adminhash") == kHashSize && p.getBytesLength("adminsalt") == kSaltSize;
     p.end();
     if (!valid_hostname(g_settings.hostname)) g_settings.hostname = kDefaultHostname;
@@ -78,6 +79,15 @@ void save(const Settings& s, const String& admin_password) {
     load();
     logf("config: saved (%s mode, hostname %s, port %u)", g_settings.ap_mode ? "access point" : "client",
          g_settings.hostname.c_str(), g_settings.port);
+}
+
+void set_recon(bool on) {
+    Preferences p;
+    p.begin(kNamespace, false);
+    p.putBool("recon", on);
+    p.end();
+    g_settings.recon = on;
+    logf("config: Wi-Fi tools %s", on ? "on" : "off");
 }
 
 bool check_admin(const String& password) {

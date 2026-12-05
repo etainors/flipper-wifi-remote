@@ -1,0 +1,55 @@
+// Registry of the Wi-Fi tools. Each tool lives in its own file; this table names them for the API.
+
+#include "jobs.h"
+
+namespace recon {
+
+// radio-test: waits, optionally off the network. Checks the leave/rejoin path end to end.
+namespace {
+
+int test_leaves(const JsonDocument& p, String&) { return p["offline"] | false ? param_int(p, "seconds", 10, 1, 60) : 0; }
+
+void test_run(Ctx& ctx) {
+    int seconds = param_int(ctx.params, "seconds", 10, 1, 60);
+    uint32_t start = millis();
+    for (int i = 0; i < seconds * 10; i++) {
+        if (!sleep_checked(ctx, 100)) break;
+        ctx.progress = (uint8_t)((i + 1) * 10 / seconds);
+    }
+    ctx.result["waited_ms"] = millis() - start;
+    ctx.result["offline"] = !ctx.on_network;
+}
+
+const JobType kJobs[] = {
+    {"radio-test", test_run, test_leaves, 70},
+};
+
+}  // namespace
+
+const JobType* find_job(const char* name) {
+    for (const auto& j : kJobs) {
+        if (!strcmp(j.name, name)) return &j;
+    }
+    return nullptr;
+}
+
+void list_jobs(JsonArray out) {
+    for (const auto& j : kJobs) out.add(j.name);
+}
+
+int param_int(const JsonDocument& p, const char* key, int def, int lo, int hi) {
+    JsonVariantConst v = p[key];
+    int n = v.is<int>() ? v.as<int>() : def;
+    return n < lo ? lo : n > hi ? hi : n;
+}
+
+bool sleep_checked(Ctx& ctx, uint32_t ms) {
+    uint32_t start = millis();
+    while (millis() - start < ms) {
+        if (ctx.should_stop()) return false;
+        delay(ms - (millis() - start) < 20 ? ms - (millis() - start) : 20);
+    }
+    return !ctx.should_stop();
+}
+
+}  // namespace recon

@@ -83,7 +83,7 @@ async function start() {
   $('hostname').value = state.hostname || 'flipper';
   $('port').value = state.port || 80;
   $('more').hidden = !state.logged_in;
-  if (state.logged_in) showFirmware();
+  if (state.logged_in) { showFirmware(); showRecon(); }
   $('form').hidden = false;
   scan(false);
 }
@@ -229,3 +229,20 @@ $('ota-go').addEventListener('click', async () => {
 });
 
 start();
+
+// ---- Wi-Fi tools switch (docs/PROTOCOL.md §2.5) ----
+
+async function showRecon() {
+  const r = await api('api/recon').catch(() => ({}));
+  if (!r.ok) return;  // backend without Wi-Fi tools, or not logged in
+  $('recon-card').hidden = false;
+  $('recon-on').checked = !!r.enabled;
+}
+
+$('recon-on').addEventListener('change', async () => {
+  const on = $('recon-on').checked;
+  const r = await api('api/recon/enable', { method: 'POST', form: { enabled: on ? '1' : '0' } }).catch(() => ({}));
+  $('recon-status').textContent = r.ok ? (r.enabled ? 'On. Reload the remote page to see the Wi-Fi tab.' : 'Off.') : errorText(r);
+  if (!r.ok) $('recon-on').checked = !on;
+});
+

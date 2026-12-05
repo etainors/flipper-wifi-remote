@@ -1,5 +1,5 @@
 // Persistent settings in NVS (namespace "fwr"): Wi-Fi mode (join a network, or open the board's own access
-// point), both sets of credentials, admin password hash, hostname, HTTP port.
+// point), both sets of credentials, admin password hash, hostname, HTTP port, Wi-Fi tools switch.
 // Nothing is compiled in; a freshly flashed board has no settings and starts the setup access point.
 #pragma once
 
@@ -20,6 +20,7 @@ struct Settings {
     String hostname;       // mDNS name, [a-z0-9-], 1..32 characters
     uint16_t port;         // HTTP port
     bool has_admin;        // an admin password is set
+    bool recon;            // Wi-Fi tools (recon.h) are switched on; off by default
 };
 
 void begin();
@@ -34,6 +35,9 @@ void save(const Settings& s, const String& admin_password);
 
 // Constant-time check against the stored PBKDF2 hash. False when no password is set.
 bool check_admin(const String& password);
+
+// Switches the Wi-Fi tools on or off (saved at once, no restart).
+void set_recon(bool on);
 
 // Erases all settings (factory reset).
 void erase();
