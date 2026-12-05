@@ -60,6 +60,7 @@ conn.addEventListener('role', () => showRole());
 conn.addEventListener('hello', (e) => {
   const h = e.detail;
   $('pill-backend').textContent = h.backend;
+  $('pill-backend').title = h.version ? `${h.backend} ${h.version}` : h.backend;  // firmware or bridge version
   const login = !!(h.caps && h.caps.auth === 'password');
   $('settings').hidden = !login;
   $('logout').hidden = !login;
