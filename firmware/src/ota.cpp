@@ -204,6 +204,7 @@ Refusal start(AsyncWebServerRequest* req, Target t, size_t total, SessionFn sess
     mbedtls_sha256_init(&g_up.sha);
     mbedtls_sha256_starts(&g_up.sha, 0);
     if (t == TargetFirmware) {
+        g_other_scanned = false;  // the slot changes from here on, even if the upload fails
         esp_err_t err = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &g_up.handle);
         if (err != ESP_OK) {
             g_up.handle = 0;
