@@ -1,6 +1,8 @@
 #include "auth.h"
 
+#include <esp_attr.h>
 #include <esp_random.h>
+#include <esp_system.h>
 
 #include "config.h"
 #include "log.h"
@@ -21,6 +23,26 @@ Slot g_slots[kSlots];
 uint32_t g_failures = 0;
 uint32_t g_blocked_until = 0;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
+
+// Sessions carried over a software restart. RTC memory is not cleared by a software reset (nor by the
+// bootloader when it rolls back to the previous slot), but holds garbage after power-on: magic + checksum.
+struct Kept {
+    uint32_t magic;
+    struct {
+        char token[33];
+        uint32_t age_ms;  // time since last use at the restart
+    } slots[kSlots];
+    uint32_t sum;
+};
+constexpr uint32_t kKeptMagic = 0x46575231;  // "FWR1"
+RTC_NOINIT_ATTR Kept g_kept;
+
+uint32_t kept_sum() {
+    uint32_t h = 2166136261u;  // FNV-1a over everything before `sum`
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(&g_kept);
+    for (size_t i = 0; i < offsetof(Kept, sum); i++) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
 
 bool equal(const char* a, const char* b) {  // constant time for equal lengths
     size_t la = strlen(a), lb = strlen(b);
@@ -106,6 +128,38 @@ int logout(const String& token) {
 void logout_all() {
     portENTER_CRITICAL(&g_mux);
     for (auto& s : g_slots) s.token[0] = 0;
+    portEXIT_CRITICAL(&g_mux);
+}
+
+void begin() {
+    bool valid = g_kept.magic == kKeptMagic && g_kept.sum == kept_sum();
+    int n = 0;
+    if (valid && esp_reset_reason() == ESP_RST_SW) {
+        uint32_t now = millis();
+        for (int i = 0; i < kSlots; i++) {
+            auto& k = g_kept.slots[i];
+            k.token[32] = 0;
+            if (strlen(k.token) != 32 || k.age_ms > kIdleMs) continue;
+            memcpy(g_slots[i].token, k.token, sizeof(k.token));
+            g_slots[i].last_used = now - k.age_ms;
+            n++;
+        }
+    }
+    memset(&g_kept, 0, sizeof(g_kept));  // use once
+    if (n) logf("auth: %d session(s) kept over the restart", n);
+}
+
+void keep_for_restart() {
+    portENTER_CRITICAL(&g_mux);
+    uint32_t now = millis();
+    memset(&g_kept, 0, sizeof(g_kept));
+    for (int i = 0; i < kSlots; i++) {
+        if (!g_slots[i].token[0] || now - g_slots[i].last_used > kIdleMs) continue;
+        memcpy(g_kept.slots[i].token, g_slots[i].token, sizeof(g_slots[i].token));
+        g_kept.slots[i].age_ms = now - g_slots[i].last_used;
+    }
+    g_kept.magic = kKeptMagic;
+    g_kept.sum = kept_sum();
     portEXIT_CRITICAL(&g_mux);
 }
 
