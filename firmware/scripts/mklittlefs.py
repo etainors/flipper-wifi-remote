@@ -1,7 +1,8 @@
 """Drop-in replacement for mklittlefs, built on littlefs-python.
 
-PlatformIO's mklittlefs package for macOS is an x86_64 binary, which does not run on Apple Silicon
-without Rosetta. scripts/use_mklittlefs_py.py points PlatformIO here on such hosts.
+PlatformIO's mklittlefs package differs between hosts (the macOS one is an x86_64 binary that does not run
+on Apple Silicon without Rosetta). scripts/use_mklittlefs_py.py points PlatformIO here on every host, so the
+image is the same everywhere.
 
   mklittlefs.py -c <dir> -s <size> -p <page> -b <block> <image>
 """
