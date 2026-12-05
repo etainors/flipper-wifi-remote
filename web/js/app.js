@@ -8,6 +8,7 @@ import { getToken, logout } from './session.js';
 import { neonColor } from './neon.js';
 import { otaText } from './ota.js';
 import { initRecon } from './recon/ui.js';
+import { initBoardLed } from './boardled.js';
 import { BUTTHURT_MAX, DOLPHIN_PATH, moodText, parseDolphin, withButthurt } from './dolphin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -71,7 +72,8 @@ conn.addEventListener('hello', (e) => {
   $('cli-hint-native').hidden = mode !== 'native';
   $('cli-hint-helper').hidden = mode !== 'helper';
   for (const id of ['led-set', 'led-off', 'neon', 'vibro', 'bl-on', 'bl-off']) $(id).disabled = mode === 'none';
-  document.querySelectorAll('.sw').forEach((b) => { b.disabled = mode === 'none'; });
+  document.querySelectorAll('#swatches .sw').forEach((b) => { b.disabled = mode === 'none'; });
+  if (h.caps && h.caps.board_led && !boardLed) boardLed = initBoardLed($);
   if (h.caps && h.caps.recon) initRecon(conn);  // Wi-Fi tools switched on in the board's settings
 });
 // The backend wants a login (Wi-Fi board): no token, an expired one, or we were logged out.
@@ -112,6 +114,11 @@ rpc.addEventListener('session', async () => {
   if (!filesLoaded) listDir($('f-path').value);
   if (rpc.cliMode === 'helper' && !helperChecked) checkHelper();
   if (bhPending !== null) checkDolphin();
+  if (localStorage.getItem(NEON_LEFT) && !neon) {  // a neon left running by a closed or reloaded page
+    localStorage.removeItem(NEON_LEFT);
+    if (boardLed) boardLed.flipperNeonStopped();
+    if (rpc.cliMode !== 'none') setLed(0, 0, 0);
+  }
 });
 
 // ------------------------------------------------------------ buttons ----
@@ -498,12 +505,19 @@ async function setLed(r, g, b) {
 // round takes 3 s however fast the backend is; consecutive colors differ in one channel, so each update is
 // one `led` command. Any Flipper key, Set LED and LED off stop it; Vibrate does not.
 let neon = null;  // {on, done, updates, t0, failed}
+let boardLed = null;  // Wi-Fi board's own LED (boardled.js), when the backend has one
+// Set while the neon runs. A page closed or reloaded mid-neon leaves the Flipper LED on its last color and
+// the board's neon running on its own: the next page load switches both back.
+const NEON_LEFT = 'fwr-neon-running';
 
 async function neonLoop(n) {
   const cur = [-1, -1, -1];
+  let lag = 0;  // ms from picking a color until the Flipper shows it (running average of command time)
   try {
     while (n.on) {
-      const c = neonColor(performance.now() - n.t0);
+      // Ask for the color of a moment `lag` ahead, so the LED is on time (and in step with the board's).
+      const c = neonColor(performance.now() - n.t0 + lag);
+      const t = performance.now();
       let sent = false;
       for (let k = 0; k < 3 && n.on; k++) {
         if (c[k] === cur[k]) continue;
@@ -514,6 +528,7 @@ async function neonLoop(n) {
         n.updates++;
         sent = true;
       }
+      if (sent) lag = lag ? lag * 0.9 + (performance.now() - t) * 0.1 : performance.now() - t;
       if (!sent) await sleep(20);
       const s = (performance.now() - n.t0) / 1000;
       if (s > 1) ledStatus(`neon, ${(n.updates / s).toFixed(1)} updates/s`);
@@ -521,7 +536,7 @@ async function neonLoop(n) {
   } catch (err) {
     n.failed = true;
     ledStatus(`neon: ${err.message}`);
-    if (neon === n) { neon = null; $('neon').classList.remove('on'); }
+    if (neon === n) { neon = null; $('neon').classList.remove('on'); localStorage.removeItem(NEON_LEFT); if (boardLed) boardLed.flipperNeonStopped(); }
   }
 }
 
@@ -529,6 +544,8 @@ function startNeon() {
   if (neon) return;
   neon = { on: true, updates: 0, t0: performance.now() };
   neon.done = neonLoop(neon);
+  localStorage.setItem(NEON_LEFT, '1');
+  if (boardLed) boardLed.flipperNeonStarted(neon.t0);
   $('neon').classList.add('on');
   ledStatus('neon…');
 }
@@ -539,7 +556,9 @@ async function stopNeon(forKey = false) {
   if (!n) return;
   neon = null;
   n.on = false;
+  localStorage.removeItem(NEON_LEFT);
   $('neon').classList.remove('on');
+  if (boardLed) boardLed.flipperNeonStopped();
   await n.done;
   if (!n.failed) await setLed(0, 0, 0);
   if (forKey && rpc.cliMode === 'helper') await rpc.helper.stop().catch(() => {});
@@ -551,7 +570,7 @@ $('led-set').addEventListener('click', async () => {
   const hex = $('led-color').value;
   setLed(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
 });
-document.querySelectorAll('.sw').forEach((b) => b.addEventListener('click', async () => {
+document.querySelectorAll('#swatches .sw').forEach((b) => b.addEventListener('click', async () => {
   await stopNeon();
   setLed(...b.dataset.c.split(',').map(Number));
 }));

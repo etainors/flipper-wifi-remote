@@ -28,6 +28,7 @@ void add_routes(AsyncWebServer* server, SessionFn session);
 // Call from loop(). healthy: Wi-Fi is up and the HTTP server is running in normal mode.
 void tick(bool healthy);
 
+bool uploading();                  // an upload is being received
 bool pending_verify();             // running image still has to confirm itself
 const char* running_slot();        // "web_a", "web_b", ...
 void describe(JsonObject out);     // same fields as GET /api/ota

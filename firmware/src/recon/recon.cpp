@@ -411,6 +411,7 @@ void tick() { rssi_tick(g_radio_busy); }
 
 bool enabled() { return config::get().recon; }
 bool radio_busy() { return g_radio_busy; }
+bool running() { return g_running; }
 
 void stop_current() {
     Locker l;

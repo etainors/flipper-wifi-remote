@@ -37,6 +37,7 @@ void load() {
     g_settings.hostname = p.getString("host", kDefaultHostname);
     g_settings.port = p.getUShort("port", kDefaultPort);
     g_settings.recon = p.getBool("recon", false);
+    g_settings.status_light = p.getBool("statusled", true);
     g_settings.has_admin = p.getBytesLength("adminhash") == kHashSize && p.getBytesLength("adminsalt") == kSaltSize;
     p.end();
     if (!valid_hostname(g_settings.hostname)) g_settings.hostname = kDefaultHostname;
@@ -88,6 +89,15 @@ void set_recon(bool on) {
     p.end();
     g_settings.recon = on;
     logf("config: Wi-Fi tools %s", on ? "on" : "off");
+}
+
+void set_status_light(bool on) {
+    Preferences p;
+    p.begin(kNamespace, false);
+    p.putBool("statusled", on);
+    p.end();
+    g_settings.status_light = on;
+    logf("config: status light %s", on ? "on" : "off");
 }
 
 bool check_admin(const String& password) {

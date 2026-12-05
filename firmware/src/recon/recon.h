@@ -29,6 +29,7 @@ void begin(const Hooks& hooks);
 void add_routes(AsyncWebServer* server, SessionFn session);
 void tick();          // from loop()
 bool enabled();
+bool running();       // a job is running
 bool radio_busy();    // a job has taken the radio off the network: do not treat this as being offline
 void stop_current();  // e.g. the BOOT button
 

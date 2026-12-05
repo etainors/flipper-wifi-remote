@@ -558,3 +558,35 @@ power cycle); `/api/recon` shows them with the reset reason as `last_restart`.
 (vendors with at least two prefix blocks, about 100 KB gzipped); the browser looks names up, the board does not.
 / `web/data/oui.txt` 由 `tools/build_oui.mjs` 從 IEEE MA-L 登錄資料產生（至少有兩個區塊的廠商，gzip 後約 100 KB）；
 由瀏覽器查詢，板子不查。
+
+## 12. Board LED / 板子的 LED
+
+The Wi-Fi board has an RGB LED on GPIO6 (red), GPIO5 (green) and GPIO4 (blue), lit when the pin is low (the
+same wiring as Flipper's own firmware for this board). It is driven by PWM at no more than 8% duty: full
+brightness is glaring. API in [PROTOCOL.md](PROTOCOL.md) §2.4.
+
+Wi-Fi 板的 RGB LED 接在 GPIO6（紅）、GPIO5（綠）、GPIO4（藍），低電位點亮（與 Flipper 官方給這塊板子的韌體相同）。
+以 PWM 驅動，工作週期最多 8%：全亮太刺眼。API 見 [PROTOCOL.md](PROTOCOL.md) §2.4。
+
+**Status light / 狀態燈** (default; switch in the Device tab, saved / 預設；在 Device 分頁開關並儲存):
+
+| Light / 燈號 | Meaning / 意義 |
+|---|---|
+| blue blink / 藍燈閃 | joining the saved network / 正在連已存的網路 |
+| green 3 s, then dark / 綠燈 3 秒後熄滅 | connected (or own access point up) / 已連線（或自己的熱點已開） |
+| yellow slow blink / 黃燈慢閃 | setup access point / 設定熱點 |
+| blue / 藍燈 | a Wi-Fi tool runs, still connected / Wi-Fi 工具執行中，仍連線 |
+| magenta / 洋紅 | a Wi-Fi tool has taken the board off its network / Wi-Fi 工具讓板子暫時離線 |
+| cyan fast blink / 青燈快閃 | firmware or web app upload / 正在接收韌體或網頁更新 |
+| red blink (first 4 s) / 紅燈閃（開機前 4 秒） | restarted after a crash, watchdog or brownout / 當機、看門狗或電壓不足後重開 |
+
+**From the web page / 從網頁控制:** a color or a neon cycle, like the Flipper's LED controls; **Status light**
+goes back. The board runs its neon itself. When the Flipper's **Neon** starts, the board's starts half a round
+apart, so the two LEDs always show opposite hues (180°). The Flipper's colors are sent ahead by the measured
+command time so both stay in step. A page closed or reloaded mid-neon cannot stop either LED; the next page
+load switches the Flipper LED off and the board back to its status light.
+
+可設定顏色或霓虹循環，操作方式同 Flipper 的 LED；按 **Status light** 回到狀態燈。板子的霓虹由板子自己計算。按下
+Flipper 的 **Neon** 時，板子的霓虹從相差半圈的位置開始，所以兩顆燈永遠是相反的色相（180°）；Flipper 的顏色會依實測的
+指令時間提前送出，讓兩邊保持同步。霓虹進行中關閉或重新載入頁面時無法停止兩顆燈；下次開頁面會關掉 Flipper 的燈，
+並讓板子回到狀態燈。

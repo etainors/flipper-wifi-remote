@@ -380,6 +380,8 @@ void tick(bool healthy) {
     }
 }
 
+bool uploading() { return g_up.req != nullptr; }
+
 bool pending_verify() { return g_pending && !g_confirmed; }
 
 const char* running_slot() { return g_running ? g_running->label : "?"; }

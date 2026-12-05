@@ -22,6 +22,7 @@
 #include "auth.h"
 #include "config.h"
 #include "expansion.h"
+#include "led.h"
 #include "log.h"
 #include "ota.h"
 #include "recon/recon.h"
@@ -112,6 +113,7 @@ String hello_json() {
     caps["ota"] = true;  // POST /api/ota/firmware and /api/ota/assets (docs/PROTOCOL.md §2.4)
     caps["tx_window"] = expansion::tx_size();  // the web app asks "txfree" before sending more
     caps["recon"] = recon::enabled();          // Wi-Fi tools (docs/PROTOCOL.md §2.5)
+    caps["board_led"] = true;                  // GET/POST /api/led (docs/PROTOCOL.md §2.4)
     return to_string(doc);
 }
 
@@ -691,6 +693,53 @@ void handle_baud(AsyncWebServerRequest* request) {
     send_json(request, 200, doc);
 }
 
+// GET /api/led: what the board's LED shows. POST /api/led: mode=status | mode=color (r, g, b 0..255) |
+// mode=neon (period ms, phase 0..1 of the cycle now); status_light=0|1 switches the status light (saved).
+void handle_led(AsyncWebServerRequest* request) {
+    if (!require_session(request)) return;
+    if (request->method() == HTTP_POST) {
+        auto num = [&](const char* k, long dflt) {
+            return request->hasParam(k, true) ? request->getParam(k, true)->value().toInt() : dflt;
+        };
+        if (request->hasParam("status_light", true)) {
+            bool on = num("status_light", 1) != 0;
+            config::set_status_light(on);
+            led::set_status_light(on);
+        }
+        String mode = request->hasParam("mode", true) ? request->getParam("mode", true)->value() : "";
+        if (mode == "status") {
+            led::automatic();
+        } else if (mode == "color") {
+            led::color(constrain(num("r", 0), 0, 255), constrain(num("g", 0), 0, 255), constrain(num("b", 0), 0, 255));
+        } else if (mode == "neon") {
+            float phase = request->hasParam("phase", true) ? request->getParam("phase", true)->value().toFloat() : 0;
+            led::neon(num("period", 3000), phase);
+        } else if (mode.length()) {
+            return send_fail(request, 400, "mode: status, color or neon");
+        }
+    }
+    JsonDocument doc;
+    led::describe(doc.to<JsonObject>());
+    doc["ok"] = true;
+    send_json(request, 200, doc);
+}
+
+// What the status light shows now.
+led::Status board_status() {
+    static const bool crashed = [] {
+        esp_reset_reason_t r = esp_reset_reason();
+        return r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT ||
+               r == ESP_RST_BROWNOUT;
+    }();
+    if (ota::uploading()) return led::Status::Update;
+    if (crashed && millis() < 4000) return led::Status::Alert;
+    if (g_setup_mode) return led::Status::Setup;
+    if (recon::radio_busy()) return led::Status::JobOffline;
+    if (recon::running()) return led::Status::Job;
+    if (g_own_ap || WiFi.status() == WL_CONNECTED) return led::Status::Connected;
+    return led::Status::Connecting;
+}
+
 void start_http(uint16_t port) {
     server = new AsyncWebServer(port);
     ws.onEvent(on_ws_event);
@@ -703,6 +752,7 @@ void start_http(uint16_t port) {
     server->on("/api/factory-reset", HTTP_POST, handle_factory_reset);
     server->on("/api/info", HTTP_GET, handle_info);
     server->on("/api/baud", HTTP_POST, handle_baud);
+    server->on("/api/led", HTTP_ANY, handle_led);
     ota::add_routes(server, session);
     recon::add_routes(server, session);
     // In setup mode the start page is the setup page, until an admin password exists: then the remote can be
@@ -896,6 +946,7 @@ void setup() {
     pinMode(kBootButton, INPUT_PULLUP);
     expansion::begin(kUart, kTxPin, kRxPin, kBaud);
     config::begin();
+    led::begin(config::get().status_light);
     auth::begin();
     if (!LittleFS.begin(false, "/littlefs", 10, "assets")) logf("assets: mount failed (run uploadfs)");
 
@@ -928,6 +979,7 @@ void loop() {
     if (g_setup_mode) setup_mode_tick();
     else normal_mode_tick();
     boot_button_tick();
+    led::tick(board_status());
     ota::tick(server && !g_setup_mode && (g_own_ap || WiFi.status() == WL_CONNECTED));
 
     static uint32_t last_cleanup = 0;

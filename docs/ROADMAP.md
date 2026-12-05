@@ -215,6 +215,8 @@ the firmware never transmits raw 802.11 frames.
   (mDNS, SSDP/UPnP, NetBIOS) and vendors (IEEE OUI table), Wake-on-LAN.
 - Tools: DNS lookup, traceroute, connectivity check, RSSI history of the board's own connection, random MAC
   with restore (not saved), chip temperature in the Device tab.
+- Board LED: status light, color and neon from the Device tab; the Flipper's neon runs on both LEDs in
+  opposite hues.
 - The `other` slot stays reserved for a future second firmware.
 
 ---
@@ -232,6 +234,7 @@ the firmware never transmits raw 802.11 frames.
 - LAN：板子所在子網路的 ping 與 ARP 掃描、連接埠掃描與唯讀的服務資訊、裝置名稱（mDNS、SSDP/UPnP、NetBIOS）
   與廠牌（IEEE OUI 表）、Wake-on-LAN。
 - Tools：DNS 查詢、traceroute、連線測試、板子本身連線的 RSSI 變化圖、隨機 MAC 與還原（不儲存）、Device 分頁的晶片溫度。
+- 板子 LED：狀態燈，Device 分頁可設顏色與霓虹；Flipper 的霓虹同時在兩顆燈上以相反色相執行。
 - `other` 槽保留給日後的第二個韌體。
 
 **Done when / 完成條件:** every tool works on the real board, the board comes back by itself after each

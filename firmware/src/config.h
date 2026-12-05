@@ -1,5 +1,6 @@
 // Persistent settings in NVS (namespace "fwr"): Wi-Fi mode (join a network, or open the board's own access
-// point), both sets of credentials, admin password hash, hostname, HTTP port, Wi-Fi tools switch.
+// point), both sets of credentials, admin password hash, hostname, HTTP port, Wi-Fi tools and status light
+// switches.
 // Nothing is compiled in; a freshly flashed board has no settings and starts the setup access point.
 #pragma once
 
@@ -21,6 +22,7 @@ struct Settings {
     uint16_t port;         // HTTP port
     bool has_admin;        // an admin password is set
     bool recon;            // Wi-Fi tools (recon.h) are switched on; off by default
+    bool status_light;     // the board's LED shows its state (led.h); on by default
 };
 
 void begin();
@@ -38,6 +40,9 @@ bool check_admin(const String& password);
 
 // Switches the Wi-Fi tools on or off (saved at once, no restart).
 void set_recon(bool on);
+
+// Switches the board's status light on or off (saved at once).
+void set_status_light(bool on);
 
 // Erases all settings (factory reset).
 void erase();

@@ -113,6 +113,31 @@
     <button id="bl-off">Backlight off</button>
   </div>
   <p class="hint">The Flipper still dims the screen after its own timeout, and any key lights it again.</p>
+  <div id="bled" hidden>
+  <h3>Wi-Fi board LED</h3>
+  <div class="row" id="bswatches">
+    <button class="sw" style="background:#f00" data-c="255,0,0" title="Red"></button>
+    <button class="sw" style="background:#0f0" data-c="0,255,0" title="Green"></button>
+    <button class="sw" style="background:#00f" data-c="0,0,255" title="Blue"></button>
+    <button class="sw" style="background:#ff0" data-c="255,255,0" title="Yellow"></button>
+    <button class="sw" style="background:#0ff" data-c="0,255,255" title="Cyan"></button>
+    <button class="sw" style="background:#f0f" data-c="255,0,255" title="Magenta"></button>
+    <button class="sw" style="background:#ff8200" data-c="255,60,0" title="Orange"></button>
+    <button class="sw" style="background:#fff" data-c="255,255,255" title="White"></button>
+  </div>
+  <div class="row">
+    <input id="bled-color" type="color" value="#0000ff" title="Board LED color">
+    <button id="bled-set">Set</button>
+    <button id="bled-off">Off</button>
+    <button id="bled-neon" title="Rainbow cycle on the board, 3 s per round">Neon</button>
+    <button id="bled-auto">Status light</button>
+    <span id="bled-state"></span>
+  </div>
+  <label class="row"><input type="checkbox" id="bled-status-on"> Status light shows the board's state</label>
+  <p class="hint">Status light: blue blink = joining Wi-Fi, green for 3 s = connected, then dark; yellow blink = setup
+    access point; blue = a Wi-Fi tool runs; magenta = a tool has taken the board off its network; cyan blink =
+    update; red blink = restarted after a crash. The Flipper's Neon above also runs on the board, half a round apart.</p>
+  </div>
   <h3>Dolphin mood</h3>
   <div class="row">
     <input id="bh" type="range" min="0" max="14" value="0" disabled title="0 = happiest, 14 = saddest">
