@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Lists, isRandomMac, isIPv4 } from '../js/recon/lists.js';
+import { congestion, bestChannel } from '../js/recon/channels.js';
+
+test('merge keeps data, tracks best RSSI and counts sightings', () => {
+  const l = new Lists();
+  l.merge('aps', [{ bssid: 'aa:bb:cc:00:11:22', ssid: 'Home', ch: 6, rssi: -60 }], 1000);
+  l.merge('aps', [{ bssid: 'AA-BB-CC-00-11-22', ssid: '', ch: 6, rssi: -70 }], 2000);
+  const e = l.aps.get('AA:BB:CC:00:11:22');
+  assert.equal(e.ssid, 'Home');  // empty SSID (hidden beacon) does not erase the name
+  assert.equal(e.rssi, -70);
+  assert.equal(e.best, -60);
+  assert.equal(e.seen, 2);
+  assert.equal(e.first, 1000);
+  assert.equal(e.last, 2000);
+});
+
+test('arrays are unioned (e.g. probed SSIDs, open ports)', () => {
+  const l = new Lists();
+  l.merge('stations', [{ mac: '02:00:00:00:00:01', probes: ['A'] }]);
+  l.merge('stations', [{ mac: '02:00:00:00:00:01', probes: ['B', 'A'] }]);
+  assert.deepEqual(l.stations.get('02:00:00:00:00:01').probes, ['A', 'B']);
+});
+
+test('add validates, select and selected work, save/load round trip', () => {
+  const l = new Lists();
+  assert.match(l.add('hosts', { ip: '300.1.1.1' }), /IPv4/);
+  assert.equal(l.add('hosts', { ip: '192.0.2.5' }), '');
+  assert.match(l.add('aps', { bssid: 'nope' }), /MAC/);
+  assert.equal(l.add('aps', { bssid: '00:11:22:33:44:55', ssid: 'Lab', ch: 1 }), '');
+  l.select('aps', '00:11:22:33:44:55', true);
+  assert.equal(l.selected('aps').length, 1);
+  const copy = new Lists();
+  copy.load(JSON.parse(JSON.stringify(l)));
+  assert.equal(copy.selected('aps')[0].ssid, 'Lab');
+  assert.equal(copy.hosts.get('192.0.2.5').manual, true);
+  assert.throws(() => copy.load({ hello: 1 }), /not a Wi-Fi tools list/);
+});
+
+test('rows: hosts by address, radio lists strongest first', () => {
+  const l = new Lists();
+  l.merge('hosts', [{ ip: '192.0.2.20' }, { ip: '192.0.2.3' }]);
+  assert.deepEqual(l.rows('hosts').map((h) => h.ip), ['192.0.2.3', '192.0.2.20']);
+  l.merge('aps', [{ bssid: '00:00:00:00:00:01', rssi: -80 }, { bssid: '00:00:00:00:00:02', rssi: -40 }]);
+  assert.equal(l.rows('aps')[0].bssid, '00:00:00:00:00:02');
+});
+
+test('helpers', () => {
+  assert.ok(isRandomMac('DA:A1:19:00:00:01'));
+  assert.ok(!isRandomMac('00:1A:11:00:00:01'));
+  assert.ok(isIPv4('10.0.0.1'));
+  assert.ok(!isIPv4('10.0.0'));
+});
+
+test('congestion weighs neighbours and picks the quietest of 1/6/11', () => {
+  const rows = congestion([{ ch: 1, rssi: -40 }, { ch: 2, rssi: -50 }, { ch: 11, rssi: -85 }]);
+  assert.equal(rows.length, 13);
+  assert.equal(rows[0].primary, 1);
+  assert.equal(rows[0].overlap, 2);
+  assert.equal(rows[0].strongest, -40);
+  assert.equal(rows[5].overlap, 0);  // channel 6: nothing within 3 channels... ch 2 is 4 away
+  assert.equal(bestChannel(rows), 6);
+});
+
+import { logWithTimes } from '../js/recon/networks.js';
+import { parseOui, vendorOf } from '../js/recon/vendor.js';
+
+test('sighting log: uptime becomes wall-clock time', () => {
+  const csv = 'uptime_ms,bssid,ssid,channel,rssi,auth\n1000,00:11:22:33:44:55,"A ""b""",6,-50,WPA2\n';
+  const now = new Date(2026, 0, 2, 3, 4, 10).getTime();
+  const out = logWithTimes(csv, 11000, now);  // the sighting was 10 s ago
+  assert.equal(out, 'time,bssid,ssid,channel,rssi,auth\n2026-01-02 03:04:00,00:11:22:33:44:55,"A ""b""",6,-50,WPA2\n');
+});
+
+test('OUI table parsing and lookup', () => {
+  const map = parseOui('Alpha\nBeta\n\n0011220\n0CBBCC1\n');
+  assert.equal(vendorOf('00:11:22:33:44:55', map), 'Alpha');
+  assert.equal(vendorOf('0c-bb-cc-00-00-00', map), 'Beta');
+  assert.equal(vendorOf('02:11:22:33:44:55', map), 'random');
+  assert.equal(vendorOf('00:00:01:00:00:00', map), '');
+});

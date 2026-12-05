@@ -7,6 +7,7 @@ import { HELPER_PATH } from './helper.js';
 import { getToken, logout } from './session.js';
 import { neonColor } from './neon.js';
 import { otaText } from './ota.js';
+import { initRecon } from './recon/ui.js';
 import { BUTTHURT_MAX, DOLPHIN_PATH, moodText, parseDolphin, withButthurt } from './dolphin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -42,7 +43,7 @@ $('takeover').addEventListener('click', async () => {
 
 // Viewer: another client (another tab, a script) controls the Flipper. This page keeps showing the screen
 // and feeding the TV view, but its controls are disabled until "Take control".
-const CONTROLS = ['disc', 'back', 'unlock', 'auto-unlock-opt', 'tab-files', 'tab-cli', 'tab-device'];
+const CONTROLS = ['disc', 'back', 'unlock', 'auto-unlock-opt', 'tab-files', 'tab-cli', 'tab-device', 'tab-wifi'];
 function showRole() {
   const viewer = conn.viewer;
   document.body.classList.toggle('viewer', viewer);
@@ -71,6 +72,7 @@ conn.addEventListener('hello', (e) => {
   $('cli-hint-helper').hidden = mode !== 'helper';
   for (const id of ['led-set', 'led-off', 'neon', 'vibro', 'bl-on', 'bl-off']) $(id).disabled = mode === 'none';
   document.querySelectorAll('.sw').forEach((b) => { b.disabled = mode === 'none'; });
+  if (h.caps && h.caps.recon) initRecon(conn);  // Wi-Fi tools switched on in the board's settings
 });
 // The backend wants a login (Wi-Fi board): no token, an expired one, or we were logged out.
 conn.addEventListener('authfail', (e) => {

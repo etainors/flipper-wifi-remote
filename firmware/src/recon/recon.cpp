@@ -8,6 +8,7 @@
 #include "../config.h"
 #include "../log.h"
 #include "jobs.h"
+#include "tools.h"
 
 namespace recon {
 namespace {
@@ -62,7 +63,7 @@ void emit(JsonDocument& doc) {
 
 void emit_state(const Record& r, const char* state, int seconds = -1) {
     JsonDocument doc;
-    doc["id"] = r.id;
+    doc["job_id"] = r.id;  // not "id": that would look like the answer to a WebSocket request
     doc["job"] = r.type->name;
     doc["state"] = state;
     if (seconds >= 0) doc["seconds"] = seconds;
@@ -170,6 +171,8 @@ void handle_status(AsyncWebServerRequest* req) {
         net["bssid"] = WiFi.BSSIDstr();
     }
     doc["temperature_c"] = chip_temperature();
+    doc["log_entries"] = log_count();
+    doc["uptime_ms"] = millis();
     list_jobs(doc["tools"].to<JsonArray>());
     JsonArray jobs = doc["jobs"].to<JsonArray>();
     Locker l;
@@ -302,11 +305,45 @@ void handle_stop(AsyncWebServerRequest* req) {
     send(req, 200, doc);
 }
 
+// Sighting log as CSV, oldest first (the browser turns uptime into wall-clock time).
+void handle_log(AsyncWebServerRequest* req) {
+    if (!authorized(req)) return;
+    AsyncWebServerResponse* res = req->beginChunkedResponse(
+        "text/csv", [](uint8_t* buf, size_t max, size_t index) -> size_t {
+            // State across calls: next line index and the part of a line that did not fit.
+            static size_t next = 0;
+            static String pending;
+            if (index == 0) {
+                next = 0;
+                pending = "uptime_ms,bssid,ssid,channel,rssi,auth\n";
+            }
+            size_t n = 0;
+            while (n < max) {
+                if (!pending.length() && !log_line(next++, pending)) break;
+                size_t take = pending.length() < max - n ? pending.length() : max - n;
+                memcpy(buf + n, pending.c_str(), take);
+                n += take;
+                pending.remove(0, take);
+            }
+            return n;
+        });
+    res->addHeader("X-Board-Uptime", String(millis()));
+    req->send(res);
+}
+
+void handle_log_clear(AsyncWebServerRequest* req) {
+    if (!authorized(req)) return;
+    log_clear();
+    JsonDocument doc;
+    doc["ok"] = true;
+    send(req, 200, doc);
+}
+
 }  // namespace
 
 void Ctx::event(JsonDocument& doc) {
     if (!on_network) return;
-    doc["id"] = id;
+    doc["job_id"] = id;
     doc["state"] = "event";
     emit(doc);
 }
@@ -323,6 +360,8 @@ void add_routes(AsyncWebServer* server, SessionFn session) {
     server->on("/api/recon/job", HTTP_GET, handle_job);
     server->on("/api/recon/blob", HTTP_GET, handle_blob);
     server->on("/api/recon/stop", HTTP_POST, handle_stop);
+    server->on("/api/recon/log/clear", HTTP_POST, handle_log_clear);  // before its prefix "/api/recon/log"
+    server->on("/api/recon/log", HTTP_GET, handle_log);
     // Last: the server matches "/api/recon" as a prefix of every path above.
     server->on("/api/recon", HTTP_GET, handle_status);
 }

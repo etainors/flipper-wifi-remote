@@ -49,6 +49,7 @@
   <button data-tab="files" class="on">Files</button>
   <button data-tab="cli">CLI</button>
   <button data-tab="device">Device</button>
+  <button data-tab="wifi" id="tab-btn-wifi" hidden>Wi-Fi</button>
 </nav>
 
 <section id="tab-files" class="tab on">
@@ -131,6 +132,53 @@
   </div>
   <p class="hint">Needed for CLI, LED and vibration when the backend has no native CLI (Wi-Fi board).
     Installed as <code>/ext/apps/Tools/fwr_helper.fap</code>.</p>
+</section>
+
+<section id="tab-wifi" class="tab">
+  <nav class="subtabs" id="w-sub">
+    <button data-sub="networks" class="on">Networks</button>
+  </nav>
+  <div class="row wstatus"><span class="note" id="w-status"></span><button id="w-stop" class="danger" hidden>Stop</button></div>
+
+  <div class="sub on" id="w-networks">
+    <div class="row">
+      <button id="w-scan" data-run>Scan</button>
+      <label class="opt"><input type="checkbox" id="w-passive"> Passive</label>
+      <select id="w-channel" title="Channel">
+        <option value="0">All channels</option>
+        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+        <option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option>
+        <option>13</option>
+      </select>
+      <span class="count" id="w-ap-count"></span>
+    </div>
+    <div class="chart" id="w-chart"></div>
+    <p class="hint" id="w-chart-note"></p>
+    <div class="scroll"><table class="wtable" id="w-aps"><tbody></tbody></table></div>
+    <h3>Lists</h3>
+    <div class="row">
+      <input id="w-ap-bssid" placeholder="BSSID AA:BB:CC:DD:EE:FF" size="19" spellcheck="false">
+      <input id="w-ap-ssid" placeholder="Name (optional)" size="14">
+      <input id="w-ap-ch" placeholder="Ch" size="3" inputmode="numeric">
+      <button id="w-ap-add">Add access point</button>
+    </div>
+    <div class="row">
+      <button id="w-save">Save lists</button>
+      <label class="btn">Load lists<input id="w-load" type="file" accept=".json,application/json" hidden></label>
+      <select id="w-clear-kind">
+        <option value="aps">Access points</option><option value="stations">Stations</option>
+        <option value="hosts">Hosts</option><option value="all">All lists</option>
+      </select>
+      <button id="w-clear">Clear</button>
+    </div>
+    <h3>Sighting log</h3>
+    <div class="row">
+      <button id="w-log">Download CSV</button>
+      <button id="w-log-clear">Clear log</button>
+    </div>
+    <p class="hint">Every access point seen by a scan or in monitor mode is logged on the board (up to 4000
+      entries, kept until it restarts). Use the tools only on networks you own or may test.</p>
+  </div>
 </section>
 
 <script type="module" src="js/app.js"></script>

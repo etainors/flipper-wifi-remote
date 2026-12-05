@@ -1,6 +1,7 @@
 // Registry of the Wi-Fi tools. Each tool lives in its own file; this table names them for the API.
 
 #include "jobs.h"
+#include "tools.h"
 
 namespace recon {
 
@@ -22,6 +23,7 @@ void test_run(Ctx& ctx) {
 
 const JobType kJobs[] = {
     {"radio-test", test_run, test_leaves, 70},
+    {"scan", scan_run, scan_leaves, 60},
 };
 
 }  // namespace
