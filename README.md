@@ -44,12 +44,15 @@ The page mirrors the screen, sends buttons (click or keyboard; hold 0.5 s for a 
 and uploads files, runs CLI commands and reboots the Flipper. It shows whether the keypad is locked and can
 unlock it. **TV view** opens the screen alone in a tab; cast that tab to a TV with Chrome (right-click →
 Cast…), or press **Cast** (on `127.0.0.1` or HTTPS pages) and pick the device. Only one browser controls the Flipper at a time;
-a newer one takes over and the older one shows a **Take control** button.
+a newer one takes over and the older one becomes a **viewer**: it keeps showing the screen (and feeding the TV
+view) with its controls disabled, and offers **Take control**. When the controller leaves, the most recent
+viewer gets control back automatically.
 
 選項：`--http-port`、`--bind`（預設 `127.0.0.1`）、`--port <序列埠裝置>`。
 網頁可以鏡像畫面、送按鍵（滑鼠或鍵盤；按住 0.5 秒為長按）、瀏覽／下載／上傳檔案、執行 CLI 指令、重開機，
 也會顯示按鍵是否鎖定並可解鎖。**TV view** 會在分頁裡只顯示螢幕，用 Chrome 把該分頁投放到電視（右鍵 → 投放…），或按 **Cast**（`127.0.0.1` 或 HTTPS 頁面）直接選裝置。
-同時只有一個瀏覽器能控制 Flipper；新的連線會接手，舊的頁面會顯示 **Take control** 按鈕。
+同時只有一個瀏覽器能控制 Flipper；新的連線會接手，舊的頁面變成**觀看者**：繼續顯示畫面（也繼續供應 TV view），
+但控制項停用，並提供 **Take control** 按鈕。控制者離開時，最近的觀看者會自動取回控制權。
 
 ### Helper mode / 輔助模式
 

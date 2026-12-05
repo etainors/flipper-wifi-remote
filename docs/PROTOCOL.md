@@ -121,9 +121,12 @@ PIN；沒有這個指令時，跟實機一樣在約一秒內按三次 Back 也�
 
 ## 2. WebSocket protocol / WebSocket 協定
 
-One WebSocket per browser session, at path `/ws` on the backend's HTTP port.
+One WebSocket per browser session, at path `/ws` on the backend's HTTP port. A client that wants to join
+as a viewer (§2.2, roles) may add `?role=viewer` (`/ws?role=viewer`); backends with a login read the same
+wish from `auth` instead.
 
-每個瀏覽器工作階段一條 WebSocket，路徑為後端 HTTP 埠上的 `/ws`。
+每個瀏覽器工作階段一條 WebSocket，路徑為後端 HTTP 埠上的 `/ws`。想以觀看者身分加入的用戶端（§2.2「角色」）
+可以加上 `?role=viewer`（`/ws?role=viewer`）；需要登入的後端則改從 `auth` 讀取這個意願。
 
 ### 2.1 Binary messages / 二進位訊息
 
@@ -184,7 +187,7 @@ Sent after `hello` and on every change.
 在 `hello` 之後以及每次狀態改變時送出。
 
 ```json
-{ "type": "status", "flipper": true, "rpc": true, "name": "Flipper" }
+{ "type": "status", "flipper": true, "rpc": true, "name": "Flipper", "role": "controller" }
 ```
 
 | Field / 欄位 | Meaning / 意義 |
@@ -192,7 +195,8 @@ Sent after `hello` and on every change.
 | `flipper` | The backend has a working link to the Flipper. / 後端與 Flipper 的連線正常。 |
 | `rpc` | An RPC session is open and binary messages are forwarded. While `false`, the backend drops binary messages from the web app. / RPC 工作階段已開啟且會轉送二進位訊息。為 `false` 時後端丟棄網頁送來的二進位訊息。 |
 | `name` | Optional: device name if the backend knows it. / 可選：後端已知的裝置名稱。 |
-| `reason` | Optional: human-readable cause of a change (e.g. `"taken over"`, `"cli"`, `"port closed"`). / 可選：狀態改變原因。 |
+| `reason` | Optional: human-readable cause of a change (e.g. `"taken over"`, `"promoted"`, `"control"`, `"cli"`, `"port closed"`). / 可選：狀態改變原因。 |
+| `role` | `"controller"` or `"viewer"`: this client's role (see Roles below). Sent once the client is attached (on the Wi-Fi board: logged in). Absent from older backends. / `"controller"` 或 `"viewer"`：這個用戶端的角色（見下方「角色」）。用戶端接上後（Wi-Fi 板則是登入後）才帶。舊版後端沒有此欄位。 |
 
 The backend may restart the RPC session at any time (e.g. for `cli`, or after the Flipper reboots). It
 reports this with `"rpc": false` followed by `"rpc": true`. A new session has no screen stream, so the web
@@ -201,14 +205,77 @@ app restarts it after every `"rpc": true`. Pending requests from the old session
 後端隨時可能重開 RPC 工作階段（例如執行 `cli`，或 Flipper 重開機後），會先回報 `"rpc": false` 再回報 `"rpc": true`。
 新的工作階段沒有畫面串流，所以網頁每次收到 `"rpc": true` 都要重新啟動串流。舊工作階段尚未完成的請求會遺失，必須視為失敗。
 
-Only one controller is active at a time. When a new WebSocket connects (on the Wi-Fi board: when it logs in), the backend sends the old one
-`{"type":"status","flipper":true,"rpc":false,"reason":"taken over"}` and closes it, then resets the RPC session
-for the new one (reason `"reset"`). A client that receives `"taken over"` must **not** reconnect automatically
-(two clients would keep replacing each other); it reconnects only when the user asks.
+#### Roles: controller and viewers / 角色：控制者與觀看者
 
-同時只允許一個控制者。新的 WebSocket 連上（Wi-Fi 板則是登入成功）時，後端會對舊的送出 `"reason":"taken over"` 的 `status` 並關閉它，
-再替新的連線重設 RPC 工作階段（reason 為 `"reset"`）。收到 `"taken over"` 的用戶端**不可**自動重新連線
-（否則兩個用戶端會互相搶走連線），只在使用者要求時才重連。
+Only one client controls the Flipper at a time. Every other attached client is a **viewer**.
+
+- **Controller:** its binary messages reach the Flipper; it receives everything the Flipper sends.
+- **Viewer:** receives the same RPC bytes and `status` messages as the controller (at least the screen
+  frames: a backend whose link to a viewer is slow may drop whole RPC messages for that viewer, never part
+  of one, and never slows the controller down). Its binary messages are dropped. Any request with an `id`
+  other than `control` is answered with `error` `"viewer"`. A viewer cannot start the screen stream; it sees
+  the frames of the stream the controller started. Controllers that want to be watched start one.
+- **Taking over:** a new client takes control when it attaches (on the Wi-Fi board: when it logs in), unless
+  it asked to join as a viewer while someone else is in control. The previous controller is **demoted**,
+  not closed: it gets `status` with `"reason": "taken over"`, `"role": "viewer"`. The new controller gets
+  `status` with `"role": "controller"`. Both report `"rpc": false`, because the backend then restarts the
+  RPC session for the new controller (reason `"reset"`, sent to everyone); a client therefore never sends
+  into the old session.
+- **Taking control back:** a viewer sends `control` (below). The same takeover follows.
+- **The controller leaves:** the backend promotes the viewer that became a viewer most recently: it gets
+  `status` with `"reason": "promoted"`, `"role": "controller"`, `"rpc": false`, and then the session restart
+  (reason `"client left"`). The promoted client starts its own screen stream after `"rpc": true`, like any
+  controller. With no viewer left, the restart still happens so the next controller starts clean.
+- **Reconnecting:** a client that was a viewer when its connection dropped reconnects as a viewer
+  (`?role=viewer`, or `"role": "viewer"` in `auth`), so that it does not take control from the current
+  controller by accident. If nobody is in control at that moment it becomes the controller right away.
+- An older client that does not know roles and stops on `"taken over"` with `"rpc": false` keeps working: it
+  simply stays idle as a viewer.
+
+Why automatic promotion (instead of a button): after the controller leaves, the session restart stops the
+screen stream, and only a controller may start a new one. Without promotion every viewer, including one
+that feeds a TV, would freeze until someone pressed a button. Promoting the most recent viewer hands the
+Flipper back to the client that had it before the takeover, which is the common case (a script that
+borrowed the Flipper finishes). Viewers that joined as viewers are promoted too when they are the most
+recent: being the controller costs nothing when nobody presses a key.
+
+---
+
+同時只有一個用戶端控制 Flipper，其他已接上的用戶端都是**觀看者**。
+
+- **控制者：**送出的二進位訊息會送到 Flipper，並收到 Flipper 送出的所有內容。
+- **觀看者：**收到和控制者相同的 RPC 位元組與 `status` 訊息（至少有畫面 frame：後端送往某個觀看者的連線太慢時，
+  可能替該觀看者丟掉整則 RPC 訊息，但不會只丟半則，也不會因此拖慢控制者）。觀看者送出的二進位訊息一律丟棄；
+  除了 `control` 之外，任何帶 `id` 的請求都回 `error` `"viewer"`。觀看者不能啟動畫面串流，看到的是控制者啟動的串流；
+  希望被觀看的控制者要自己啟動串流。
+- **接手：**新用戶端接上時（Wi-Fi 板則是登入時）取得控制權，除非它要求以觀看者身分加入且已有其他控制者。
+  原本的控制者會被**降級**而不是被關閉：收到 `"reason": "taken over"`、`"role": "viewer"` 的 `status`；新控制者收到
+  `"role": "controller"` 的 `status`。兩者都回報 `"rpc": false`，因為後端接著會替新控制者重開 RPC 工作階段
+  （reason 為 `"reset"`，送給所有人），所以用戶端不會把請求送進舊的工作階段。
+- **取回控制權：**觀看者送出 `control`（見下方），之後的流程同接手。
+- **控制者離開：**後端把最近才成為觀看者的那一個升為控制者：它收到 `"reason": "promoted"`、`"role": "controller"`、
+  `"rpc": false` 的 `status`，接著是工作階段重開（reason 為 `"client left"`）。被升級的用戶端和任何控制者一樣，
+  在 `"rpc": true` 之後自己啟動畫面串流。沒有觀看者時仍會重開工作階段，讓下一個控制者從乾淨狀態開始。
+- **重新連線：**斷線時是觀看者的用戶端，會以觀看者身分重新連線（`?role=viewer`，或在 `auth` 帶 `"role": "viewer"`），
+  以免不小心搶走目前控制者的控制權；如果當下沒有控制者，它會立刻成為控制者。
+- 不認識角色、收到 `"taken over"` 且 `"rpc": false` 就停止的舊版用戶端仍然可用：只是以觀看者身分閒置。
+
+為什麼選擇自動升級（而不是按鈕）：控制者離開後，工作階段重開會停止畫面串流，而只有控制者能啟動新的串流。
+沒有自動升級的話，所有觀看者（包括投放到電視的那一個）都會停格，直到有人按下按鈕。把最近的觀看者升級，
+等於把 Flipper 還給接手前持有它的用戶端，這也是最常見的情況（借用 Flipper 的腳本執行完畢）。以觀看者身分加入的
+用戶端若是最近的一個也會被升級：沒人按鍵時，當控制者沒有任何代價。
+
+#### `control` (web → backend → web) / `control`（網頁 → 後端 → 網頁）
+
+A viewer asks for control. The answer comes first, then the takeover described above (the old controller
+becomes a viewer). Sent by the controller, it is answered `ok` and changes nothing.
+
+觀看者要求控制權。先收到回覆，接著是上述的接手流程（原控制者變成觀看者）。由控制者送出時回覆 `ok`、不做任何改變。
+
+```json
+{ "type": "control", "id": 3 }
+{ "type": "control", "id": 3, "ok": true }
+```
 
 #### `auth` (web → backend) / `auth`（網頁 → 後端）
 
@@ -220,6 +287,7 @@ Only when `caps.auth` is `"password"` (Wi-Fi board). The web app normally gets a
 
 ```json
 { "type": "auth", "id": 1, "token": "0123…(32 hex)" }
+{ "type": "auth", "id": 1, "token": "0123…(32 hex)", "role": "viewer" }
 { "type": "auth", "id": 1, "password": "..." }
 { "type": "auth", "id": 1, "ok": true, "token": "..." }
 { "type": "auth", "id": 1, "ok": false, "error": "bad token" }
@@ -228,10 +296,12 @@ Only when `caps.auth` is `"password"` (Wi-Fi board). The web app normally gets a
 
 - Until `auth` succeeds the backend sends only `hello` and answers, drops binary messages, and answers any
   other request with `error` `"auth required"`. A socket that has not logged in after 15 s is closed.
-- On success the client becomes the controller (taking over any other, see `status`) and receives `status`.
+- On success the client becomes the controller (taking over any other, see Roles) and receives `status`.
+  With `"role": "viewer"` it joins as a viewer instead, unless nobody is in control. Only logged-in clients
+  can be viewers.
 - On failure the web app opens the login page. It does not retry with the same token.
-- `POST /api/logout` with the controller's token sends it `status` with reason `"logged out"` and closes it;
-  like `"taken over"`, the client must not reconnect on its own.
+- `POST /api/logout` with a token sends every client logged in with it (controller or viewer) `status` with
+  reason `"logged out"` and closes it; the client must not reconnect on its own.
 - Tokens are 32 hex characters, kept in RAM only (a reboot logs everyone out), at most 4 at a time (the
   least recently used is dropped), and expire after 12 h without use. Changing the admin password drops all.
 
@@ -239,10 +309,11 @@ Only when `caps.auth` is `"password"` (Wi-Fi board). The web app normally gets a
 
 - `auth` 成功前，後端只送 `hello` 與回覆，丟棄二進位訊息，其他請求一律回 `error` `"auth required"`。
   15 秒內沒有登入的連線會被關閉。
-- 成功後該用戶端成為控制者（會接手其他控制者，見 `status`），並收到 `status`。
+- 成功後該用戶端成為控制者（會接手其他控制者，見「角色」），並收到 `status`。帶 `"role": "viewer"` 時改以觀看者身分加入，
+  除非當下沒有控制者。只有已登入的用戶端可以當觀看者。
 - 失敗時網頁會開啟登入頁，不會用同一個 token 重試。
-- 用控制者的 token 呼叫 `POST /api/logout` 時，後端會送出 reason 為 `"logged out"` 的 `status` 並關閉連線；
-  和 `"taken over"` 一樣，用戶端不可自動重連。
+- 用某個 token 呼叫 `POST /api/logout` 時，所有用這個 token 登入的用戶端（控制者或觀看者）都會收到 reason 為
+  `"logged out"` 的 `status` 並被關閉；用戶端不可自動重連。
 - token 為 32 個十六進位字元，只存在 RAM（重開機後全部登出），最多同時 4 個（最久沒用的會被擠掉），
   12 小時沒使用就失效。變更管理密碼會讓所有 token 失效。
 
@@ -321,9 +392,15 @@ the result:
   to forward whole messages.
   / 後端不解碼 RPC 內容。後端唯一可以自己組的 RPC 訊息是 `stop_session`（用來離開或重設工作階段），
   也可以依 varint 長度切分序列埠資料，以完整訊息為單位轉送。
-- When the controlling WebSocket closes, the backend restarts the RPC session so that the next controller
-  starts clean (no screen stream left running).
-  / 控制中的 WebSocket 關閉時，後端重開 RPC 工作階段，讓下一個控制者從乾淨狀態開始（不留下執行中的畫面串流）。
+- When the controlling WebSocket closes, the backend promotes the most recent viewer (if any, §2.2 Roles)
+  and restarts the RPC session so that the next controller starts clean (no screen stream left running).
+  / 控制中的 WebSocket 關閉時，後端把最近的觀看者升為控制者（如果有，見 §2.2「角色」），並重開 RPC 工作階段，
+  讓下一個控制者從乾淨狀態開始（不留下執行中的畫面串流）。
+- Only the controller's binary messages are written to the Flipper. Everything the Flipper sends goes to the
+  controller and to every viewer.
+  / 只有控制者的二進位訊息會寫到 Flipper。Flipper 送出的所有內容都會送給控制者與每個觀看者。
+- The Wi-Fi board accepts at most 5 WebSockets at a time (logged in or not); more are closed right away.
+  / Wi-Fi 板同時最多接受 5 條 WebSocket（含尚未登入的），超過的會立即關閉。
 - Exception (Wi-Fi board, setup mode, no controller): to show the setup access point's name and password,
   the firmware builds `gui_start_virtual_display_request` (XBM frame, `send_input` true) and a lone
   `gui_send_input_event_request` Release to keep the backlight on, and recognises the Flipper's input events.

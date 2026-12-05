@@ -101,6 +101,13 @@ implemented in the web app.
 - **Binary messages** carry raw RPC bytes exactly as the Flipper sends and receives them
   (varint length-delimited `PB_Main`). Backends do not parse them, except for the minimum needed to
   enforce single-client access.
+- **One controller, any viewers.** Only the controller's bytes reach the Flipper; the Flipper's bytes go to
+  the controller and to every viewer. A controller that is taken over stays connected as a viewer, so a page
+  that feeds a TV keeps its picture while another client (another page, a script) drives the Flipper; when
+  the controller leaves, the most recent viewer is promoted. Details: [PROTOCOL.md](PROTOCOL.md) §2.2.
+  / **一個控制者、任意個觀看者。**只有控制者的位元組會送到 Flipper；Flipper 的位元組送給控制者與每個觀看者。
+  被接手的控制者會以觀看者身分保持連線，所以供應電視畫面的頁面在其他用戶端（另一個頁面、腳本）操作 Flipper 時
+  仍有畫面；控制者離開時，最近的觀看者會被升為控制者。
 - **Text messages** carry a small JSON control channel: `hello` (capabilities, backend type, versions),
   `auth`, `status` (Flipper connected / disconnected), and backend-specific operations such as `cli`
   (desktop only) and `ota`. Full spec: [PROTOCOL.md](PROTOCOL.md) §2.
@@ -128,7 +135,7 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 | HTTP | Serves the gzip web app from the asset partition; default port 80 (configurable). / 從資源分割區提供 gzip 網頁；預設 80 埠（可設定）。 |
 | WebSocket | Bridges binary RPC bytes and JSON control messages. / 轉送二進位 RPC 與 JSON 控制訊息。 |
 | Expansion client / Expansion 用戶端 | Implements the Expansion Module protocol (§4). / 實作 Expansion Module 協定（§4）。 |
-| Auth / 驗證 | Password login, session token, single active controller. / 密碼登入、session token、同時只允許一個控制者。 |
+| Auth / 驗證 | Password login, session token, single active controller; other logged-in clients watch as viewers. / 密碼登入、session token、同時只允許一個控制者；其他已登入的用戶端以觀看者身分觀看。 |
 | OTA | Firmware A/B update and web asset upload (§6). / 韌體 A/B 更新與網頁資源上傳（§6）。 |
 | Boot switch / 開機切換 | Optional switch to another firmware slot (§8). / 可選：切換到另一個韌體槽（§8）。 |
 
@@ -390,9 +397,10 @@ Generic RPC plus generic CLI means **full control of the Flipper**, including de
   PBKDF2-SHA256 hash; wrong guesses are throttled (1 s doubling to 60 s).
   / Wi-Fi 板必須設定密碼；沒有預設密碼，在初次設定時設定。以加 salt 的 PBKDF2-SHA256 雜湊儲存；
   猜錯會被節流（1 秒起倍增，最多 60 秒）。
-- The WebSocket only forwards anything after login (session token); one active controller at a time.
+- The WebSocket only forwards anything after login (session token); one active controller at a time, and
+  only logged-in clients can be viewers.
   Protected HTTP endpoints need the same token ([PROTOCOL.md](PROTOCOL.md) §2.4).
-  / 登入（session token）後 WebSocket 才會轉送任何資料；同時只允許一個控制者。受保護的 HTTP 端點需要同一個 token。
+  / 登入（session token）後 WebSocket 才會轉送任何資料；同時只允許一個控制者，也只有已登入的用戶端能當觀看者。受保護的 HTTP 端點需要同一個 token。
 - The setup access point is protected by a random password shown only on the Flipper's screen, and only
   appears when no saved network works.
   / 設定用熱點以只顯示在 Flipper 螢幕上的隨機密碼保護，只在沒有可用的已存網路時出現。

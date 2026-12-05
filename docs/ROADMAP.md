@@ -153,6 +153,9 @@ with login and remote use while the saved network is down, and rejoining it once
   API, secure contexts only); both checked on a real Cast device. Other casting
   ways are compared in [ARCHITECTURE.md](ARCHITECTURE.md) §9.
 - `web/test/dev_proxy.mjs`: try web changes against the board without flashing.
+- Viewer mode: a controller that is taken over keeps watching (screen and TV view live, controls disabled,
+  **Take control**); the most recent viewer is promoted when the controller leaves. Firmware 0.4.0, bridge
+  0.2.0; `web/test/viewer_live.mjs`.
 
 ---
 
@@ -161,6 +164,8 @@ with login and remote use while the saved network is down, and rejoining it once
 - 用 Chrome「投放分頁」投放畫面的 TV view，以及一鍵 **Cast** 按鈕（Presentation API，限安全環境）；都已在實際 Cast 裝置上驗證。其他投放方式的比較見
   [ARCHITECTURE.md](ARCHITECTURE.md) §9。
 - `web/test/dev_proxy.mjs`：不必燒錄就能拿板子試網頁修改。
+- 觀看者模式：被接手的控制者繼續觀看（畫面與 TV view 照常更新、控制項停用、提供 **Take control**）；控制者離開時
+  最近的觀看者會被升級。韌體 0.4.0、橋接 0.2.0；`web/test/viewer_live.mjs`。
 
 ## Phase 5 — Updates over Wi-Fi / 透過 Wi-Fi 更新
 
