@@ -5,7 +5,7 @@ expansion module — no USB cable to a computer required.
 
 用官方 Wi-Fi 開發板（ESP32-S2）當作擴充模組，透過 Wi-Fi 從瀏覽器遙控 Flipper Zero，不需要用 USB 接電腦。
 
-<!-- screenshot -->
+![The remote in a desktop browser (mock data) / 桌面瀏覽器中的遙控頁（模擬資料）](docs/img/remote-desktop.png)
 
 **Get started / 開始使用：** follow the **[user guide](docs/GUIDE.md)**: flash the board once over USB, set it
 up from a phone, then everything (updates included) goes over Wi-Fi. Release files are on the

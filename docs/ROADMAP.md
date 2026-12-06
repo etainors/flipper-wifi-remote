@@ -253,17 +253,27 @@ only with test data.
 
 ## Phase 7 — Public release / 公開發布
 
-- License, contribution notes, screenshots.
-- CI: build firmware and helper FAP, run codec tests.
-- Release artifacts: first-flash image, OTA image, FAP, web bundle.
-- Bilingual user guide: first flash, setup, updating, troubleshooting.
+**Status / 狀態: done.**
+
+- User guide ([GUIDE.md](GUIDE.md)), contribution and security notes, third-party licenses
+  ([THIRD_PARTY.md](../THIRD_PARTY.md), [LICENSES/](../LICENSES/)), README screenshot from mock data.
+- CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)): web unit tests, firmware and helper FAP
+  builds, web assets image, release files as a build artifact; a `v<version>` tag creates a draft release.
+  Tool versions and actions are pinned; no secrets.
+- Release files from `tools/release.mjs`: first-flash image (one file at `0x0`), OTA firmware, web assets
+  image, the parts for a recovery that keeps settings, helper FAP, source of the LGPL libraries, `SHA256SUMS`.
+  Reproducible: pinned library versions, build paths mapped out of the ELF and littlefs-python for the assets
+  image give byte-identical files from any folder and host.
 
 ---
 
-- 授權、貢獻說明、截圖。
-- CI：建置韌體與輔助 App、執行編解碼器測試。
-- 發布檔案：首次燒錄映像、OTA 映像、FAP、網頁包。
-- 中英對照的使用說明：首次燒錄、設定、更新、疑難排解。
+- 使用指南（[GUIDE.md](GUIDE.md)）、貢獻與安全性說明、第三方授權（[THIRD_PARTY.md](../THIRD_PARTY.md)、
+  [LICENSES/](../LICENSES/)）、用模擬資料製作的 README 截圖。
+- CI：網頁單元測試、韌體與輔助 App 建置、網頁資產映像、發布檔案作為建置產物；推送 `v<版本>` 標籤會建立發布草稿。
+  工具與 action 版本都已鎖定，不需任何 secret。
+- `tools/release.mjs` 產生發布檔案：首次燒錄映像（寫在 `0x0` 的單一檔案）、OTA 韌體、網頁資產映像、保留設定的救援用
+  各部分、輔助 App、LGPL 函式庫原始碼、`SHA256SUMS`。可重現：鎖定函式庫版本、把建置路徑從 ELF 中對應掉、資產映像改用
+  littlefs-python，在任何資料夾與主機上都產生逐位元相同的檔案。
 
 ## Risks / 風險
 

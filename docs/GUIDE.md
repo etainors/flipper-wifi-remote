@@ -139,6 +139,8 @@ Bonjour), use the board's IP address from your router's device list.
 回到你的網路，開啟 `http://flipper.local/`（或 `http://<主機名稱>.local:<埠>/`），用管理密碼登入。如果你的裝置
 無法解析 `.local` 名稱（部分 Android 手機、沒有 Bonjour 的 Windows），改用路由器裝置清單裡板子的 IP 位址。
 
+<img src="img/remote-phone.png" width="260" align="right" alt="The remote on a phone (mock data) / 手機上的遙控頁（模擬資料）">
+
 - **Screen and keys:** the screen updates live; click the keys or use the keyboard (arrows, Enter or Space = OK,
   Backspace or Esc = Back); hold 0.5 s for a long press. The header shows whether the keypad is locked;
   **Unlock** unlocks it.
