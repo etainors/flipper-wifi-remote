@@ -164,7 +164,7 @@ WebSocket 開啟後第一則訊息。
 {
   "type": "hello",
   "backend": "usb-bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protobuf": "0.25",
   "caps": { "cli": "native", "auth": "none", "ota": false }
 }

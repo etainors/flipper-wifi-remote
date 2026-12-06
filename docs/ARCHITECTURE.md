@@ -1,8 +1,8 @@
 # Architecture / 架構
 
-> Draft. Items marked **[verify]** are assumptions that must be confirmed on real hardware.
+> Design notes for contributors. For using the project, see the [user guide](GUIDE.md).
 >
-> 草稿。標記 **[verify]** 的項目是尚待實機確認的假設。
+> 給開發者的設計說明。使用方式請看[使用指南](GUIDE.md)。
 
 ## 1. Goals / 目標
 
@@ -184,7 +184,7 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 
 ### 3.4 Desktop bridge (`bridge/`) / 桌面橋接程式
 
-- Python, standard library plus `pyserial` (or raw POSIX serial).
+- Python 3.9+, standard library only (POSIX serial, so macOS and Linux).
 - Opens the Flipper's USB serial port, starts an RPC session (`start_rpc_session`), and exposes the same
   HTTP + WebSocket interface as the firmware.
 - Because the USB port also offers the text CLI, the bridge provides **native CLI passthrough**: it
@@ -194,7 +194,7 @@ Framework: Arduino on PlatformIO (ESP-IDF APIs where needed).
 
 ---
 
-- Python，標準函式庫加上 `pyserial`（或直接使用 POSIX 序列埠）。
+- Python 3.9 以上，只用標準函式庫（POSIX 序列埠，所以支援 macOS 與 Linux）。
 - 開啟 Flipper 的 USB 序列埠，啟動 RPC 工作階段（`start_rpc_session`），並提供與韌體相同的 HTTP + WebSocket 介面。
 - USB 序列埠同時提供文字 CLI，所以橋接程式支援**原生 CLI 轉送**：暫時離開 RPC 工作階段、執行指令、收集輸出，
   再回到 RPC。切換期間畫面串流會短暫停頓。
@@ -357,9 +357,9 @@ protobuf 定義會鎖定在與支援的 Flipper 韌體相符的版本（見 [PRO
 
 ## 6. Flash layout and updates / Flash 配置與更新
 
-4 MB flash, partition table (`firmware/partitions.csv`; the firmware is about 980 KB of a 1088 KB slot):
+4 MB flash, partition table (`firmware/partitions.csv`; the firmware is about 990 KB of a 1088 KB slot):
 
-4 MB flash，分割表（`firmware/partitions.csv`；韌體約 980 KB，槽大小 1088 KB）：
+4 MB flash，分割表（`firmware/partitions.csv`；韌體約 990 KB，槽大小 1088 KB）：
 
 | Partition / 分割區 | Size / 大小 | Content / 內容 |
 |---|---|---|
@@ -494,12 +494,13 @@ Three ways to show the screen on a Google Cast device were compared:
 
 ## 10. Known limitations / 已知限制
 
-- Wi-Fi board + Flipper power draw: roughly 70–120 mA average while connected **[verify]**; this shortens
-  battery life noticeably.
-  / Wi-Fi 板加 Flipper 的耗電：連線時平均約 70–120 mA **[verify]**，會明顯縮短電池續航。
-- Whether GPIO power stays on while the Flipper is idle on the desktop **[verify]** (the Control frame can
-  enable OTG 5 V if needed).
-  / Flipper 停在主畫面時 GPIO 是否持續供電 **[verify]**（必要時可用 Control frame 開啟 OTG 5 V）。
+- Power: the Flipper's battery supplies the board, about 85 mA with the board connected and idle (§4), so a
+  full battery lasts roughly a day. GPIO power stays on at the desktop.
+  / 耗電：板子由 Flipper 電池供電，連線閒置時約 85 mA（§4），滿電約可用一天。停在主畫面時 GPIO 持續供電。
+- No TLS on the board, no code signing for firmware updates (§7).
+  / 板子沒有 TLS，韌體更新沒有程式碼簽章（§7）。
+- The USB bridge needs POSIX serial ports (macOS, Linux).
+  / USB 橋接程式需要 POSIX 序列埠（macOS、Linux）。
 - Helper-based features (CLI, LED, vibration) only work when no other app is running.
   / 透過輔助 App 的功能（CLI、LED、震動）只能在沒有其他 App 執行時使用。
 - Screen refresh rate is limited by UART throughput (§4).
