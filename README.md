@@ -5,10 +5,19 @@ expansion module — no USB cable to a computer required.
 
 用官方 Wi-Fi 開發板（ESP32-S2）當作擴充模組，透過 Wi-Fi 從瀏覽器遙控 Flipper Zero，不需要用 USB 接電腦。
 
-> **Status / 狀態:** Phases 1–6 done: web app over USB, helper app, Wi-Fi board firmware with setup page and
-> login, updates over Wi-Fi with rollback, built-in Wi-Fi tools. See the [development plan](docs/ROADMAP.md).
-> / 第 1–6 階段完成：USB 網頁、輔助 App、含設定頁與登入的 Wi-Fi 板韌體、可 rollback 的 Wi-Fi 更新、內建 Wi-Fi 工具。
-> 見[開發計劃](docs/ROADMAP.md)。
+<!-- screenshot -->
+
+**Get started / 開始使用：** follow the **[user guide](docs/GUIDE.md)**: flash the board once over USB, set it
+up from a phone, then everything (updates included) goes over Wi-Fi. Release files are on the
+[Releases](../../releases) page.
+/ 照 **[使用指南](docs/GUIDE.md)**：用 USB 燒錄板子一次、用手機設定，之後所有事（包括更新）都走 Wi-Fi。
+發布檔案在 [Releases](../../releases) 頁面。
+
+> **Status / 狀態:** all planned phases are done: web app over USB, helper app, Wi-Fi board firmware with setup
+> page and login, updates over Wi-Fi with rollback, built-in Wi-Fi tools, CI and release files. See the
+> [development plan](docs/ROADMAP.md).
+> / 所有規劃的階段都已完成：USB 網頁、輔助 App、含設定頁與登入的 Wi-Fi 板韌體、可 rollback 的 Wi-Fi 更新、
+> 內建 Wi-Fi 工具、CI 與發布檔案。見[開發計劃](docs/ROADMAP.md)。
 
 ## Idea / 構想
 
@@ -82,11 +91,13 @@ node web/test/helper_live.mjs --matrix      # helper app, bridge started with --
 
 ## Wi-Fi board / Wi-Fi 板
 
-The **first** flash goes over USB with PlatformIO in `firmware/` (hold BOOT, press RESET, release BOOT). It
-writes slot A and resets the boot selection (`boot_app0.bin` at 0xe000), so it also works as a recovery after
-Wi-Fi updates; settings in NVS are kept:
+Users: the [user guide](docs/GUIDE.md) covers the first flash from the release files (esptool or a web
+flasher), the setup, updates and recovery. Developers flash from source over USB with PlatformIO in
+`firmware/` (hold BOOT, press RESET, release BOOT). It writes slot A and resets the boot selection
+(`boot_app0.bin` at 0xe000), so it also works as a recovery after Wi-Fi updates; settings in NVS are kept:
 
-**第一次**燒錄用 USB，在 `firmware/` 用 PlatformIO（按住 BOOT、按一下 RESET、放開 BOOT）。它寫入 A 槽並重設開機選擇
+一般使用者：[使用指南](docs/GUIDE.md)說明如何用發布檔案第一次燒錄（esptool 或網頁燒錄工具）、設定、更新與救援。
+開發者從原始碼用 USB 燒錄，在 `firmware/` 用 PlatformIO（按住 BOOT、按一下 RESET、放開 BOOT）。它寫入 A 槽並重設開機選擇
 （0xe000 的 `boot_app0.bin`），所以在 Wi-Fi 更新之後也能當作救援方式；NVS 裡的設定會保留：
 
 ```bash
@@ -186,9 +197,12 @@ networks or devices may be illegal where you live.
 
 ## Documents / 文件
 
+- [User guide / 使用指南](docs/GUIDE.md)
 - [Architecture / 架構](docs/ARCHITECTURE.md)
 - [Development plan / 開發計劃](docs/ROADMAP.md)
 - [Protocol / 通訊協定](docs/PROTOCOL.md)
+- [Contributing / 參與貢獻](CONTRIBUTING.md) · [Security / 安全性](SECURITY.md) ·
+  [Third-party licenses / 第三方授權](THIRD_PARTY.md)
 
 ## Layout / 目錄結構
 
@@ -197,8 +211,11 @@ web/          Static web app (RPC client, UI)            靜態網頁（RPC 用�
 firmware/     ESP32-S2 firmware (PlatformIO)              ESP32-S2 韌體
 bridge/       Desktop USB bridge (Python)                 桌面 USB 橋接程式
 helper-fap/   Flipper helper app for CLI commands (ufbt)  執行 CLI 指令的 Flipper 輔助 App
-tools/        deploy.mjs (update over Wi-Fi), build_oui.mjs   透過 Wi-Fi 更新、產生廠牌表
-docs/         Design documents                            設計文件
+tools/        deploy.mjs (Wi-Fi update), release.mjs (release files), build_oui.mjs
+              透過 Wi-Fi 更新、產生發布檔案、產生廠牌表
+docs/         User guide and design documents             使用指南與設計文件
+LICENSES/     License texts of bundled components         內含元件的授權全文
+.github/      CI (tests, builds, draft releases)          CI（測試、建置、發布草稿）
 ```
 
 ## Disclaimer / 聲明
@@ -210,4 +227,8 @@ This is an unofficial community project and is not affiliated with Flipper Devic
 
 ## License / 授權
 
-[MIT](LICENSE)
+[MIT](LICENSE). Release binaries also contain third-party components under their own licenses (LGPL
+libraries in the firmware, the GPL Flipper SDK in the helper app); see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+[MIT](LICENSE)。發布的執行檔另含依其各自授權的第三方元件（韌體中的 LGPL 函式庫、輔助 App 使用的 GPL Flipper SDK），
+見 [THIRD_PARTY.md](THIRD_PARTY.md)。
