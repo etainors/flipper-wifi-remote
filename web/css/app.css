@@ -192,8 +192,9 @@ h3 .count:not(:empty)::before { content: "· "; }
   .pill { font-size: 11px; padding: 2px 7px; }
   #msg { order: 10; width: 100%; }
   #stage { width: 400px; height: 600px; }
-  .shape { clip-path: polygon(110px 0, 342px 0, 400px 58px, 400px 542px, 342px 600px, 58px 600px, 0 542px, 0 110px); }
-  #rim { inset: 14px; clip-path: polygon(98px 0, 322px 0, 372px 50px, 372px 522px, 322px 572px, 50px 572px, 0 522px, 0 98px); }
+  /* The top-left corner stays a little larger, as on the device, but small enough to keep the bezel inside. */
+  .shape { clip-path: polygon(66px 0, 342px 0, 400px 58px, 400px 542px, 342px 600px, 58px 600px, 0 542px, 0 66px); }
+  #rim { inset: 14px; clip-path: polygon(56px 0, 322px 0, 372px 50px, 372px 522px, 322px 572px, 50px 572px, 0 522px, 0 56px); }
   #bezel { left: 30px; top: 56px; width: 340px; height: 182px; padding: 12px; border-radius: 18px; }
   #screen { width: 316px; height: 158px; }
   #name { left: 30px; width: 300px; top: 254px; font-size: 26px; }
